@@ -39,7 +39,7 @@ services:
   # App verbietet Klartext-SMTP und prüft den Peer, deshalb TLS + Cert.
   mailpit:
     # Per Digest gepinnt (Scorecard Pinned-Dependencies); Stand: v1.33.1 (2026-11-07)
-    image: axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: "true"
       MP_SMTP_AUTH_ALLOW_INSECURE: "true"

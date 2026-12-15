@@ -11,7 +11,7 @@ services:
     # S3-Ziel (#516): versitygw mit Dateisystem-Backend statt MinIO, dessen
     # Images (minio/minio, minio/mc) es auf Docker Hub nicht mehr gibt. Per
     # Digest gepinnt (Scorecard Pinned-Dependencies); v1.11.0 vom 06.11.2026.
-    image: versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
+    image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
     command: ["--access", "e2es3admin", "--secret", "s3-e2e-testpass", "--port", ":9000", "posix", "/tmp"]
     networks:
       e2e:

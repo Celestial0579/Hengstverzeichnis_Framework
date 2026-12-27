@@ -23,21 +23,20 @@ Bitte gib nach Möglichkeit an:
 
 ## Was du erwarten kannst
 
-Die folgenden Fristen sind Richtwerte eines klein besetzten Projekts, keine
-vertraglichen Zusagen — wir melden uns, wenn eine davon nicht zu halten ist:
+Das Projekt wird freiwillig und ohne Garantie betreut. Sicherheitsmeldungen
+werden so bald wie möglich bearbeitet. Feste Fristen oder einen Anspruch auf
+eine Korrektur gibt es nicht. In der Regel folgen auf eine Meldung:
 
-- **Eingangsbestätigung:** innerhalb von 3 Werktagen
-- **Erste Einschätzung** (bestätigt/nicht bestätigt, Schweregrad, geplantes
-  Vorgehen): innerhalb von 14 Tagen
-- **Behebung und Veröffentlichung:** Ziel sind 90 Tage ab Eingang; bei aktiv
-  ausgenutzten Lücken deutlich schneller
+- Eingangsbestätigung
+- Einschätzung (bestätigt/nicht bestätigt, Schweregrad) und geplantes Vorgehen
 - Nennung als Melder in den Release Notes, sofern gewünscht — Details
   besprechen wir im Advisory
 
 ## Koordinierte Offenlegung (Coordinated Disclosure)
 
 Wir bitten darum, Details einer Schwachstelle (vulnerability) erst zu
-veröffentlichen, nachdem ein Fix bereitsteht oder die 90 Tage abgelaufen sind.
+veröffentlichen, nachdem ein Fix bereitsteht oder ein Zeitpunkt dafür im
+Advisory abgestimmt ist.
 Die Offenlegung (disclosure) erfolgt über ein GitHub Security Advisory samt
 CVE-Anforderung, sofern angebracht, und wird im
 [CHANGELOG.md](https://github.com/Celestial0579/Hengstverzeichnis_Framework/blob/main/CHANGELOG.md)

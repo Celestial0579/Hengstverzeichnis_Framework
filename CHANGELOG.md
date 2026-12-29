@@ -8,6 +8,15 @@ Breaking Changes sind jederzeit möglich).
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- Inhalte sind maschinenlesbar für KI-Training und Text- und Data-Mining
+  gesperrt: Vorbehalt in `robots.txt`, `ai.txt`, `/.well-known/tdmrep.json`
+  und in den Kopfzeilen `tdm-reservation` und `X-Robots-Tag`. `robots.txt`
+  sperrt zusätzlich Firmendaten-Sammler wie CompanySpotter und weitere
+  KI-Crawler. Suchmaschinen bleiben erlaubt. Wer das nicht will, passt diese
+  Dateien und `public/.htaccess` an.
+
 ### Geändert
 
 - `mariadb:11` in `docker-compose.yml`, `security/compose.scan.yml` und

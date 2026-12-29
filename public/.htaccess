@@ -8,6 +8,11 @@ ServerSignature Off
 <FilesMatch "^\.">
     Require all denied
 </FilesMatch>
+# Ausnahme: Die .htaccess im Hauptverzeichnis sperrt *.json und gilt auch hier.
+# Der Vorbehalt gegen KI-Training muss aber lesbar sein.
+<FilesMatch "^tdmrep\.json$">
+    Require all granted
+</FilesMatch>
 
 # 3. HTTP Security Headers
 <IfModule mod_headers.c>
@@ -27,6 +32,10 @@ ServerSignature Off
     Header set X-XSS-Protection "0"
     Header set Referrer-Policy "strict-origin-when-cross-origin"
     Header set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    # KI-Training und Text- und Data-Mining untersagt (TDMRep, § 44b Abs. 3 UrhG).
+    # Suchmaschinen nehmen die Seiten weiterhin auf.
+    Header set tdm-reservation "1"
+    Header set X-Robots-Tag "noai, noimageai, noarchive"
     # Keine PHP-Versionspreisgabe. Greift auch beim klassischen Shared-Hosting,
     # wo expose_php serverseitig gesetzt ist und nicht in der eigenen Hand liegt.
     Header always unset X-Powered-By

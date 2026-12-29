@@ -1,0 +1,6 @@
+# ai.txt - Hengstverzeichnis Framework
+# Keine Verwendung der Inhalte dieser Seite fuer KI-Training oder Text- und Data-Mining
+# (Nutzungsvorbehalt nach Paragraf 44b Abs. 3 UrhG). Siehe auch /robots.txt.
+User-Agent: *
+Disallow: /
+Disallow: *

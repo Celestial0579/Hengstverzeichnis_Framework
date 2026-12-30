@@ -8,6 +8,13 @@ Breaking Changes sind jederzeit möglich).
 
 ## [Unreleased]
 
+### Sicherheit
+
+- E2E-Nachtlauf und Sicherheits-Scan: `unclecode/crawl4ai` und
+  `kalilinux/kali-rolling` sind per Digest festgenagelt, ein Test prüft das für
+  alle fremden Images. Der Parcours läuft nicht mehr als root und ohne
+  zusätzliche Rechte. Die Anwendung selbst ist nicht betroffen.
+
 ## [0.9.4] – 2026-12-31
 
 **Sicherheitsfreigabe zu GHSA-qc6v-rqwv-jc52.** Kein Schema-Schritt gegenüber

@@ -21,7 +21,10 @@ OUT="$E2E_DIR/artefakte"
 mkdir -p "$OUT"; rm -f "$OUT"/*.png "$OUT"/*.md "$OUT"/*.log 2>/dev/null || true
 
 docker rm -f "${NS}-parcours" >/dev/null 2>&1 || true
-docker run --rm --name "${NS}-parcours" --network "$E2E_NET" --user root \
+# Mit der Kennung des Aufrufers: So gehören ihm die Dateien in artefakte/, und der
+# Browser läuft nicht als root. HOME muss beschreibbar sein.
+docker run --rm --name "${NS}-parcours" --network "$E2E_NET" --user "$(id -u):$(id -g)" \
+  --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp \
   -e PLAYWRIGHT_BROWSERS_PATH=/home/appuser/.cache/ms-playwright \
   -e BASE_URL=http://hvapp -e OUT_DIR=/out -e "RUN_LABEL=E2E-Nachtlauf (Docker)" \
   -e DO_SETUP=auto \

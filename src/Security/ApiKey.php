@@ -285,6 +285,20 @@ final class ApiKey {
     }
 
     /**
+     * Wie permits(), aber das Recht muss beim Anlegen des Schlüssels einzeln
+     * angehakt worden sein. "Alle meine Rechte" (scope = null) genügt nicht.
+     *
+     * Für Rechte, an denen private Daten hängen: Sonst gäbe jeder schon
+     * ausgestellte Schlüssel eines Administrators nach einem Update Daten
+     * heraus, an die beim Ausstellen niemand gedacht hat.
+     *
+     * @param array{user_id: int, scope: array<int, string>|null} $key
+     */
+    public static function permitsExplicitly(array $key, string $module, string $action): bool {
+        return ($key['scope'] ?? null) !== null && self::permits($key, $module, $action);
+    }
+
+    /**
      * Aktive (nicht widerrufene) Schlüssel eines Benutzers - ohne Geheimnisse,
      * nur Metadaten für die Verwaltungsansicht.
      *

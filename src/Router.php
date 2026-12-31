@@ -3,6 +3,8 @@
 
 namespace App;
 
+use App\Api\Problem;
+
 /**
  * Class Router
  *
@@ -22,9 +24,12 @@ class Router {
      *
      * @param string $path Ziel-Pfad (z. B. '/katalog')
      * @param string|array|\Closure $callback Controller-Array [Class, 'method'] oder Callable
+     * @param bool $head HEAD wie GET beantworten? Nein bei Seiten, die schon beim
+     *   Aufruf etwas auslösen (Bestätigungslink, Cron): Linkprüfer in
+     *   Mailprogrammen fragen mit HEAD an und würden den Link sonst einlösen.
      */
-    public function get(string $path, string|array|\Closure $callback): void {
-        $this->addRoute('GET', $path, $callback);
+    public function get(string $path, string|array|\Closure $callback, bool $head = true): void {
+        $this->addRoute('GET', $path, $callback, $head);
     }
 
     /**
@@ -62,13 +67,34 @@ class Router {
      * @param string $method HTTP-Methode ('GET' oder 'POST')
      * @param string $path Relativer URL-Pfad
      * @param string|array|\Closure $callback Auszuführender Controller/Funktion
+     * @param bool $head Beantwortet die Route auch HEAD (nur bei GET)?
      */
-    private function addRoute(string $method, string $path, string|array|\Closure $callback): void {
+    private function addRoute(string $method, string $path, string|array|\Closure $callback, bool $head = false): void {
         $this->routes[] = [
             'method' => $method,
             'path' => $path,
-            'callback' => $callback
+            'callback' => $callback,
+            'head' => $head
         ];
+    }
+
+    /**
+     * Passt die Adresse zum Pfad der Route?
+     *
+     * Pfade gelten genau. Einzige Ausnahme ist der Platzhalter `{id}` für eine
+     * positive ganze Zahl, die der Controller als Argument bekommt. Alles
+     * andere ("abc", "0", "007") trifft nicht und endet als 404.
+     *
+     * @return array<int, int>|null Argumente für den Controller, null = passt nicht
+     */
+    private static function argumente(string $pfad, string $uri): ?array {
+        if (!str_contains($pfad, '{id}')) {
+            return $pfad === $uri ? [] : null;
+        }
+        $muster = '~^' . str_replace(preg_quote('{id}', '~'), '([1-9][0-9]{0,9})', preg_quote($pfad, '~')) . '$~D';
+        return preg_match($muster, $uri, $treffer) === 1
+            ? array_map('intval', array_slice($treffer, 1))
+            : null;
     }
 
     /**
@@ -87,23 +113,48 @@ class Router {
         }
 
         // Routen-Tabelle nach Übereinstimmung durchsuchen
+        $erlaubt = [];
         foreach ($this->routes as $route) {
-            if ($route['method'] === $requestMethod && $route['path'] === $uri) {
+            $argumente = self::argumente($route['path'], (string)$uri);
+            if ($argumente === null) {
+                continue;
+            }
+            $erlaubt[$route['method']] = true;
+
+            // HEAD ist GET ohne Inhalt (RFC 9110, 9.3.2). Den Inhalt lässt der
+            // Webserver weg, der Controller läuft unverändert.
+            if ($route['method'] === $requestMethod || ($requestMethod === 'HEAD' && $route['head'])) {
                 $callback = $route['callback'];
 
                 if (is_array($callback)) {
                     // Controller-Instanz erstellen und Methode aufrufen
                     $controller = new $callback[0]();
                     $method = $callback[1];
-                    call_user_func([$controller, $method]);
+                    call_user_func_array([$controller, $method], $argumente);
                     return;
                 }
 
                 if (is_callable($callback)) {
-                    call_user_func($callback);
+                    call_user_func_array($callback, $argumente);
                     return;
                 }
             }
+        }
+
+        // Unter /api/v1 bekommt ein Programm auch hier JSON statt einer Seite.
+        if (Problem::gilt((string)$uri)) {
+            if ($erlaubt !== []) {
+                Problem::senden(
+                    405,
+                    'method_not_allowed',
+                    'Diese Methode gibt es an dieser Adresse nicht.',
+                    [],
+                    ['Allow: ' . implode(', ', array_keys($erlaubt))]
+                );
+                return;
+            }
+            Problem::senden(404, 'unknown_address', 'Diese Adresse gibt es nicht. Alle Adressen nennt /api/openapi.');
+            return;
         }
 
         // Falls keine passende Route gefunden wurde: 404 Fehlerseite rendern

@@ -141,10 +141,15 @@ define('APP_URL', getenv('APP_URL') ?: ($dynamicScheme . $dynamicHost));
 // Application Secret Key for AES-256-GCM Encryption
 define('APP_KEY', getenv('APP_KEY') ?: ($dbConfig['app_key'] ?? ''));
 
+// Eigener Schlüssel der externen Sicherungen (Audit T22, siehe
+// App\Security\BackupKrypto). Leer = unverschlüsselt wie bisher, mit Warnung
+// unter Admin > Backups.
+define('BACKUP_KEY', getenv('BACKUP_KEY') ?: ($dbConfig['backup_key'] ?? ''));
+
 // Kern-Version (siehe CHANGELOG.md) - wird von App\Plugin\PluginManager gegen das
 // 'core_compatibility'-Feld im plugin.json-Manifest jedes Plugins geprüft, bevor es
 // geladen wird (siehe docs/plugin-development.md).
-define('CORE_VERSION', '0.9.3');
+define('CORE_VERSION', '0.9.4');
 
 // In-Place-Selbstaktualisierung (#85). In einer klassischen/Shared-Hosting-
 // Installation gehört der Code demselben Benutzer, unter dem PHP läuft - das

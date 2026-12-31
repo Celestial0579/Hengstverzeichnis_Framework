@@ -47,13 +47,8 @@ class DatenbankTlsCliTest extends TestCase {
     }
 
     public function testEntfernterHostFaelltNichtAufDenLokalenSocketZurueck(): void {
-        $socket = null;
-        foreach (['/var/run/mysqld/mysqld.sock', '/tmp/mysql.sock'] as $kandidat) {
-            if (file_exists($kandidat)) {
-                $socket = $kandidat;
-            }
-        }
-        if ($socket === null) {
+        $socket = '/var/run/mysqld/mysqld.sock';
+        if (!file_exists($socket)) {
             $this->markTestSkipped('Kein lokaler MySQL-Socket - der Rückfall ist hier nicht nachstellbar.');
         }
         // Gegenprobe: Über den Socket kommen diese Zugangsdaten an.
@@ -66,6 +61,44 @@ class DatenbankTlsCliTest extends TestCase {
 
         $this->assertNotSame(0, $code, 'Ein nicht erreichbarer entfernter Host darf nicht still über den lokalen Socket verbinden.');
         $this->assertStringNotContainsString('verbunden', $ausgabe);
+    }
+
+    /**
+     * GHSA-qc6v-rqwv-jc52: Antwortet unter 127.0.0.1 niemand, bekommt ein
+     * Fremder, der auf /tmp/mysql.sock lauscht, keine Verbindung - und damit
+     * keine Zugangsdaten.
+     */
+    public function testLokalesTcpFaelltNichtAufEinenFremdenSocketZurueck(): void {
+        $pfad = '/tmp/mysql.sock';
+        if (PHP_OS_FAMILY === 'Windows' || file_exists($pfad) || is_link($pfad)) {
+            $this->markTestSkipped('/tmp/mysql.sock ist hier nicht nachstellbar oder schon vergeben.');
+        }
+        // Ein Port, an dem gerade niemand lauscht.
+        $probe = stream_socket_server('tcp://127.0.0.1:0');
+        $this->assertNotFalse($probe);
+        $port = substr((string)strrchr((string)stream_socket_get_name($probe, false), ':'), 1);
+        fclose($probe);
+
+        $fremder = stream_socket_server('unix://' . $pfad);
+        $this->assertNotFalse($fremder);
+        try {
+            foreach (['127.0.0.1', '::1', '[::1]'] as $host) {
+                // Die Fristen greifen nur im Fehlerfall: Der Fremde grüßt nie.
+                [$code, $ausgabe] = self::php(
+                    ['-d', 'default_socket_timeout=3', '-d', 'mysqlnd.net_read_timeout=3', '-r', self::verbinde()],
+                    ['DB_HOST' => $host, 'DB_PORT' => $port, 'DB_SSL' => 'false']
+                );
+                $this->assertNotSame(0, $code, $host);
+                $this->assertStringNotContainsString('verbunden', $ausgabe, $host);
+
+                $lesen = [$fremder];
+                $nichts = null;
+                $this->assertSame(0, stream_select($lesen, $nichts, $nichts, 0), "{$host}: Der fremde Socket bekam eine Verbindung.");
+            }
+        } finally {
+            fclose($fremder);
+            unlink($pfad);
+        }
     }
 
     private static function verbinde(): string {

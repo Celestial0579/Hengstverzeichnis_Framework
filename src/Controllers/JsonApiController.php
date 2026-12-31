@@ -3,6 +3,7 @@
 
 namespace App\Controllers;
 
+use App\Api\Problem;
 use App\Security\ApiKey;
 
 /**
@@ -115,6 +116,109 @@ abstract class JsonApiController extends BaseController {
         return $this->apiKey !== null && ApiKey::permits($this->apiKey, $module, $action);
     }
 
+    /** Wie apiCan(), aber "alle meine Rechte" genügt nicht - siehe ApiKey::permitsExplicitly(). */
+    protected function apiCanExplicitly(string $module, string $action): bool {
+        return $this->apiKey !== null && ApiKey::permitsExplicitly($this->apiKey, $module, $action);
+    }
+
+    /**
+     * /api/v1: verlangt ein Recht des Schlüssels, sonst 403.
+     *
+     * Vor jedem Blick in die Datenbank aufrufen: Dann ist die Absage immer
+     * dieselbe und verrät nicht, ob es den Datensatz gibt.
+     */
+    protected function requirePermission(string $module, string $action): void {
+        if (!$this->apiCan($module, $action)) {
+            $this->respondJson([
+                'error' => 'forbidden',
+                'message' => 'Dem Schlüssel fehlt das Recht "' . $module . '.' . $action . '".',
+            ], 403);
+        }
+    }
+
+    /**
+     * /api/v1: prüft die genannten Angaben und antwortet bei der ersten
+     * unbrauchbaren mit 400. Ein Tippfehler im Filter soll auffallen, statt
+     * eine ungefilterte Liste zu liefern. Leere Werte gelten als "kein Filter".
+     *
+     * Unbekannte Namen bleiben unbeanstandet - Addons lesen eigene Filter.
+     *
+     * @param array<string, string|array<int, string>> $regeln Name => 'text',
+     *        'zahl' (ab 1), 'datum' (JJJJ-MM-TT) oder die Liste erlaubter Werte
+     */
+    protected function checkQuery(array $regeln): void {
+        foreach ($regeln as $name => $regel) {
+            $wert = $_GET[$name] ?? '';
+            if ($wert === '') {
+                continue;
+            }
+            if (!is_string($wert) || !mb_check_encoding($wert, 'UTF-8')) {
+                $this->rejectParameter($name, 'muss ein einzelner Text in UTF-8 sein');
+            }
+            if (is_array($regel)) {
+                if (!in_array($wert, $regel, true)) {
+                    $this->rejectParameter($name, 'muss einer dieser Werte sein: ' . implode(', ', $regel));
+                }
+                continue;
+            }
+            if ($regel === 'zahl' && preg_match('/^[1-9][0-9]{0,5}$/D', $wert) !== 1) {
+                $this->rejectParameter($name, 'muss eine ganze Zahl ab 1 sein');
+            }
+            if ($regel === 'datum') {
+                $tag = \DateTimeImmutable::createFromFormat('!Y-m-d', $wert);
+                if ($tag === false || $tag->format('Y-m-d') !== $wert) {
+                    $this->rejectParameter($name, 'muss ein Datum JJJJ-MM-TT sein');
+                }
+            }
+        }
+    }
+
+    private function rejectParameter(string $name, string $grund): never {
+        $this->respondJson([
+            'error' => 'invalid_parameter',
+            'message' => 'Parameter "' . $name . '" ' . $grund . '.',
+            'parameter' => $name,
+        ], 400);
+        exit;
+    }
+
+    /** /api/v1: Einträge je Seite höchstens und ohne Angabe. */
+    private const MAX_PER_PAGE = 100;
+    private const DEFAULT_PER_PAGE = 50;
+
+    /**
+     * /api/v1: Seite und Seitengröße, 1 bis 100 Einträge.
+     *
+     * @return array{0: int, 1: int}
+     */
+    protected function readPage(): array {
+        $this->checkQuery(['page' => 'zahl', 'per_page' => 'zahl']);
+        $perPage = (int)(($_GET['per_page'] ?? '') ?: self::DEFAULT_PER_PAGE);
+        if ($perPage > self::MAX_PER_PAGE) {
+            $this->rejectParameter('per_page', 'darf höchstens ' . self::MAX_PER_PAGE . ' sein');
+        }
+        return [(int)(($_GET['page'] ?? '') ?: 1), $perPage];
+    }
+
+    /**
+     * /api/v1: eine Seite einer Liste. Hinter der letzten Seite ist `data`
+     * leer - anders als bei /api/horses kommt die letzte Seite nicht noch
+     * einmal, sonst zeigte endloses Blättern Einträge doppelt.
+     *
+     * @param array<int, array<string, mixed>> $data
+     */
+    protected function respondPage(array $data, int $page, int $perPage, int $total): void {
+        $this->respondJson([
+            'data' => $data,
+            'meta' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total_pages' => (int)ceil($total / $perPage),
+                'total' => $total,
+            ],
+        ]);
+    }
+
     /**
      * Einheitliche JSON-Antwort.
      *
@@ -134,6 +238,18 @@ abstract class JsonApiController extends BaseController {
      * @param array<string, mixed> $payload
      */
     protected function respondJson(array $payload, int $statusCode = 200): void {
+        if ($statusCode >= 400 && Problem::gilt()) {
+            // Die Controller kennen nur eine Schreibweise für Fehler; unter
+            // /api/v1 geht sie als RFC 9457 hinaus.
+            Problem::senden(
+                $statusCode,
+                (string)$payload['error'],
+                (string)$payload['message'],
+                array_diff_key($payload, ['error' => 0, 'message' => 0])
+            );
+            exit;
+        }
+
         http_response_code($statusCode);
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');

@@ -89,6 +89,11 @@ final class ErrorHandler {
             ob_end_clean();
         }
 
+        if (\App\Api\Problem::gilt()) {
+            \App\Api\Problem::senden(500, 'internal_error', 'Die Anfrage konnte nicht bearbeitet werden. Der Vorfall wurde protokolliert.');
+            return;
+        }
+
         http_response_code(500);
         header('Content-Type: text/html; charset=utf-8');
 

@@ -4,6 +4,7 @@
 namespace Tests\Integration;
 
 use App\Database;
+use App\Security\BackupKrypto;
 use App\Security\Crypto;
 use App\Service\BackupService;
 use App\Service\DbLock;
@@ -79,6 +80,7 @@ class ExternalBackupTest extends TestCase {
         BackupService::overrideUploadsDirForTests(null);
         BackupService::overrideLockWaitForTests(null);
         BackupService::overrideAddonDirsForTests(null);
+        BackupService::overrideSchluesselForTests(null);
         DbLock::simulateUnavailableForTests(false);
         foreach ($this->wegwerfVerzeichnisse as $dir) {
             exec('rm -rf ' . escapeshellarg($dir));
@@ -193,6 +195,56 @@ class ExternalBackupTest extends TestCase {
         // Pflichtverzeichnisse auch kein Addon-Daten-Archiv (Audit N27).
         $this->assertSame([], glob(FakeS3Server::storageDir() . '/test-bucket__backups~uploads-*'));
         $this->assertSame([], glob(FakeS3Server::storageDir() . '/test-bucket__backups~addondaten-*'));
+    }
+
+    /**
+     * Mit BACKUP_KEY verlässt nichts mehr unverschlüsselt den Server (Audit
+     * T22): Dump und Uploads-Archiv heißen `.enc`, lassen sich mit dem
+     * Schlüssel öffnen und rotieren zusammen mit älteren Klartextobjekten.
+     */
+    public function testMitBackupKeyGehenAlleObjekteVerschluesseltHinaus(): void {
+        $schluessel = bin2hex(random_bytes(32));
+        $this->prepareFakeUploadsDir();
+        $this->configureBackup(['backup_include_uploads' => '1', 'backup_retention_count' => '2']);
+        BackupService::overrideSchluesselForTests($schluessel);
+        $ablage = FakeS3Server::storageDir() . '/test-bucket__backups~';
+        file_put_contents($ablage . 'backup-2020-01-01_000000.sql.gz', 'alt');
+        file_put_contents($ablage . 'backup-2021-01-01_000000.sql.gz.enc', 'alt');
+        $tempVorher = glob(sys_get_temp_dir() . '/hv-backup-*');
+
+        BackupService::run();
+
+        $this->assertSame('ok', $this->setting('backup_last_status'));
+        $dumps = glob($ablage . 'backup-*');
+        $this->assertCount(2, $dumps, 'Eine Rotation über beide Endungen.');
+        $this->assertFileDoesNotExist($ablage . 'backup-2020-01-01_000000.sql.gz');
+        $this->assertSame([], glob($ablage . '*.gz'), 'Nichts Unverschlüsseltes am Ziel.');
+        $this->assertCount(1, glob($ablage . 'uploads-*.tar.gz.enc'));
+
+        $klar = sys_get_temp_dir() . '/hv-test-klar-' . uniqid();
+        try {
+            BackupKrypto::entschluesseln((string)end($dumps), $klar, $schluessel);
+            $this->assertStringContainsString('CREATE TABLE', (string)gzdecode((string)file_get_contents($klar)));
+        } finally {
+            @unlink($klar);
+        }
+        $this->assertSame($tempVorher, glob(sys_get_temp_dir() . '/hv-backup-*'), 'Keine Zwischendatei bleibt liegen.');
+    }
+
+    /** Ein untauglicher Schlüssel ist ein Fehler, kein Rückfall auf Klartext. */
+    public function testZuKurzerBackupKeySichertNichtUnverschluesselt(): void {
+        $this->configureBackup();
+        BackupService::overrideSchluesselForTests('zu-kurz');
+
+        try {
+            BackupService::run();
+            $this->fail('Der Lauf hätte scheitern müssen.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('BACKUP_KEY', $e->getMessage());
+        }
+
+        $this->assertSame('error', $this->setting('backup_last_status'));
+        $this->assertSame([], glob(FakeS3Server::storageDir() . '/test-bucket__*'));
     }
 
     /**

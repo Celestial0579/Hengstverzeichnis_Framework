@@ -11,6 +11,23 @@
  * @var array|null $pedigree
  */
 
+/**
+ * Zusatz für Links, die in der Einbettung im Rahmen bleiben sollen
+ * (Option embed_horse_detail). layout_embed.php setzt <base target="_top">,
+ * deshalb braucht jeder dieser Links target="_self". Einmal mit dem
+ * gewünschten Zustand aufrufen, danach ohne Argument lesen.
+ */
+function rahmenLink(string $href, ?bool $setzen = null): string {
+    static $imRahmen = false;
+    if ($setzen !== null) {
+        $imRahmen = $setzen;
+    }
+    if (!$imRahmen) {
+        return 'href="' . htmlspecialchars($href) . '"';
+    }
+    return 'href="' . htmlspecialchars($href . (str_contains($href, '?') ? '&' : '?') . 'embed=1') . '" target="_self"';
+}
+
 function renderPedigreeNode(?array $node, int $targetLevel = 1): void {
     if (!$node) {
         echo '<div class="pedigree-box empty">' . htmlspecialchars(App\I18n\Translator::t('field.unknown')) . '</div>';
@@ -24,7 +41,7 @@ function renderPedigreeNode(?array $node, int $targetLevel = 1): void {
 
     if (!empty($node['id'])) {
         $viewProfileTitle = htmlspecialchars(App\I18n\Translator::t('horse.view_profile_title', ['name' => $node['name']]));
-        echo '<a href="/horse?id=' . $node['id'] . '" class="pedigree-box pedigree-link-box gen-level-' . $node['depth'] . '" title="' . $viewProfileTitle . '">';
+        echo '<a ' . rahmenLink('/horse?id=' . (int)$node['id']) . ' class="pedigree-box pedigree-link-box gen-level-' . $node['depth'] . '" title="' . $viewProfileTitle . '">';
         echo '<strong style="color: var(--primary-fg); font-size: 0.95rem;">' . $name . '</strong>';
         if ($year) echo '<div class="pedigree-year">' . $year . '</div>';
         if ($ueln) echo '<div class="pedigree-year" style="font-size: 0.75rem;">' . $ueln . '</div>';
@@ -83,7 +100,7 @@ function renderPedigreeGeneration(?array $pedigree, int $depth): void {
 }
 ?>
 <div style="margin-bottom: 1rem;">
-    <a href="/katalog" style="color: var(--primary-fg); text-decoration: none; font-weight: 500;"><?= htmlspecialchars(App\I18n\Translator::t('common.back_to_catalog')) ?></a>
+    <a <?= rahmenLink('/katalog', !empty($embed)) ?> style="color: var(--primary-fg); text-decoration: none; font-weight: 500;"><?= htmlspecialchars(App\I18n\Translator::t('common.back_to_catalog')) ?></a>
 </div>
 
 <!-- 1. Hero: Foto links, Identität & Steckbrief rechts -->
@@ -249,7 +266,7 @@ function renderPedigreeGeneration(?array $pedigree, int $depth): void {
         </div>
 
         <!-- Zoom & Level Controls -->
-        <div style="display: flex; gap: 0.5rem; align-items: center; background: var(--surface-muted); padding: 0.5rem; border-radius: 8px;">
+        <div class="aktionen stammbaum-leiste" style="background: var(--surface-muted); padding: 0.5rem; border-radius: 8px;">
             <label for="genSelect" style="font-size: 0.9rem; font-weight: bold; margin-right: 0.3rem;"><?= htmlspecialchars(App\I18n\Translator::t('horse.generations_label')) ?></label>
             <select id="genSelect" class="form-control" style="width: auto; padding: 0.3rem 0.5rem;" onchange="setGenerations(this.value)">
                 <option value="2"><?= htmlspecialchars(App\I18n\Translator::t('horse.gen_2')) ?></option>

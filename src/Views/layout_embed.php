@@ -54,7 +54,8 @@ $locale = \App\I18n\Translator::getLocale();
           // auch für per AJAX nachgeladene Karten und für Links, die Addons
           // über catalog.card_sections beisteuern. Ohne href, damit die
           // CSP-Regel base-uri 'self' nicht greift. Was im Rahmen bleiben soll
-          // (Filterformular, Zurücksetzen, Blättern), trägt target="_self". ?>
+          // (Filterformular, Zurücksetzen, Blättern), trägt target="_self".
+          // Mit der Option embed_horse_detail gilt das auch für die Pferdeseite. ?>
     <base target="_top">
     <title><?= htmlspecialchars($title ?? $siteName) ?></title>
 
@@ -96,5 +97,10 @@ $locale = \App\I18n\Translator::getLocale();
     <main class="embed-main">
         <?= $content ?>
     </main>
+    <?php // Lightbox der Pferde-Galerie, wie im Hauptlayout: nur auf der
+          // Pferdeseite mit Fotos (Option embed_horse_detail). ?>
+    <?php if (!empty($braucheGalerieSkript)): ?>
+        <script defer src="/js/horse-gallery.js"></script>
+    <?php endif; ?>
 </body>
 </html>

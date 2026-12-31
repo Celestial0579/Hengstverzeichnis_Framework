@@ -332,6 +332,13 @@ class AdminController extends BaseController {
             $stmt->execute([$thumbnails, $thumbnails]);
         }
 
+        // Öffentliche Anzeige: zwei Schalter, beide im Standard aus.
+        foreach (['pedigree_name_unpublished', 'embed_horse_detail'] as $schalter) {
+            $wert = !empty($_POST[$schalter]) ? '1' : '0';
+            $stmt = $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = ?");
+            $stmt->execute([$schalter, $wert, $wert]);
+        }
+
         $registrationEnabled = !empty($_POST['registration_enabled']) ? '1' : '0';
         $stmt = $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES ('registration_enabled', ?) ON DUPLICATE KEY UPDATE setting_value = ?");
         $stmt->execute([$registrationEnabled, $registrationEnabled]);
@@ -346,7 +353,9 @@ class AdminController extends BaseController {
         }
         $stmt = $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES ('registration_default_group', ?) ON DUPLICATE KEY UPDATE setting_value = ?");
         $stmt->execute([$registrationGroup, $registrationGroup]);
-        \App\Service\AuditLogger::log("Systemeinstellungen aktualisiert", "settings", "Selfservice-Registrierung: " . ($registrationEnabled === '1' ? 'aktiviert' : 'deaktiviert') . ", Standard-Gruppe: {$registrationGroup}");
+        \App\Service\AuditLogger::log("Systemeinstellungen aktualisiert", "settings", "Selfservice-Registrierung: " . ($registrationEnabled === '1' ? 'aktiviert' : 'deaktiviert') . ", Standard-Gruppe: {$registrationGroup}"
+            . ", unveröffentlichte Vorfahren im Stammbaum: " . (!empty($_POST['pedigree_name_unpublished']) ? 'mit Namen' : 'verborgen')
+            . ", Pferdeseite im Rahmen: " . (!empty($_POST['embed_horse_detail']) ? 'ja' : 'nein'));
 
         // Sichtbarkeit von Zusatzfunktionen (#57): pro registrierter Funktion
         // 'public' oder 'members' - nur bekannte Schlüssel/Werte werden

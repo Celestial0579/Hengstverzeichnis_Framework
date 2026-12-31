@@ -13,7 +13,7 @@ $homeSectionsTop = $homeSectionsTop ?? [];
 $homeSectionsBottom = $homeSectionsBottom ?? [];
 ?>
 <div class="text-center" style="padding: 4rem 0;">
-    <h1 style="font-size: 3rem; margin-bottom: 1rem;">
+    <h1 class="start-titel">
         <?= htmlspecialchars(!empty($settings['home_title']) ? $settings['home_title'] : App\I18n\Translator::t('home.welcome_title', ['site' => $settings['site_name'] ?? 'Hengstverzeichnis'])) ?>
     </h1>
     <div style="font-size: 1.2rem; color: var(--text-muted); max-width: 700px; margin: 0 auto 2rem auto; text-align: center;">

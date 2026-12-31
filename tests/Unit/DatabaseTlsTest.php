@@ -92,13 +92,72 @@ class DatabaseTlsTest extends TestCase {
         $this->assertFalse($optionen[\Pdo\Mysql::ATTR_SSL_VERIFY_SERVER_CERT]);
     }
 
-    public function testSocketRueckfallNurZumEigenenRechner(): void {
-        foreach (['localhost', 'LOCALHOST', '127.0.0.1', '::1', '[::1]'] as $host) {
+    public function testSocketRueckfallNurBeiLocalhost(): void {
+        foreach (['localhost', 'LOCALHOST'] as $host) {
             $this->assertTrue(Database::socketRueckfallErlaubt($host), $host);
         }
-        foreach (['db', 'db.example.org', '10.0.0.5', '127.0.0.2', '/run/mysqld/mysqld.sock', ''] as $host) {
+        // 127.0.0.1 und ::1 meinen TCP zu genau diesem Port (GHSA-qc6v-rqwv-jc52).
+        foreach (['127.0.0.1', '::1', '[::1]', 'db', 'db.example.org', '10.0.0.5', '127.0.0.2', '/run/mysqld/mysqld.sock', ''] as $host) {
             $this->assertFalse(Database::socketRueckfallErlaubt($host), $host);
         }
+    }
+
+    public function testRueckfallNurWennDerServerNichtErreichtWurde(): void {
+        foreach ([2002, 2003, 2006] as $code) {
+            $this->assertTrue(Database::istVerbindungsfehler(self::fehler($code)), (string)$code);
+            $this->assertTrue(Database::istVerbindungsfehler(new \PDOException('ohne errorInfo', $code)), (string)$code);
+        }
+        // Der Server hat geantwortet, TLS ist gescheitert oder der Code fehlt.
+        foreach ([1040, 1044, 1045, 1049, 1698, 2013, 2026, 2054, 0] as $code) {
+            $this->assertFalse(Database::istVerbindungsfehler(self::fehler($code)), (string)$code);
+            $this->assertFalse(Database::istVerbindungsfehler(new \PDOException('ohne errorInfo', $code)), (string)$code);
+        }
+        // Die Angabe des Treibers gewinnt gegen den Code der Exception.
+        $widerspruch = new \PDOException('widersprüchlich', 2002);
+        $widerspruch->errorInfo = ['28000', 1045, 'Access denied'];
+        $this->assertFalse(Database::istVerbindungsfehler($widerspruch));
+    }
+
+    public function testNurVertrauenswuerdigeSockets(): void {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('Unix-Sockets und Unix-Rechte sind hier nicht nachstellbar.');
+        }
+        // Kurzer Pfad: Ein Unix-Socket-Pfad fasst nur rund 100 Zeichen.
+        $ordner = sys_get_temp_dir() . '/hv' . bin2hex(random_bytes(4));
+        mkdir($ordner);
+        chmod($ordner, 0755);
+        $socket = $ordner . '/m.sock';
+        $server = stream_socket_server('unix://' . $socket);
+        try {
+            $this->assertNotFalse($server);
+            $this->assertTrue(Database::socketVertrauenswuerdig($socket), 'echter Socket, Verzeichnis 0755');
+
+            symlink($socket, $ordner . '/link.sock');
+            $this->assertFalse(Database::socketVertrauenswuerdig($ordner . '/link.sock'), 'symbolischer Link');
+
+            touch($ordner . '/datei.sock');
+            $this->assertFalse(Database::socketVertrauenswuerdig($ordner . '/datei.sock'), 'gewöhnliche Datei');
+            $this->assertFalse(Database::socketVertrauenswuerdig($ordner . '/fehlt.sock'), 'fehlt');
+
+            foreach ([01777, 0777] as $rechte) {
+                chmod($ordner, $rechte);
+                $this->assertFalse(Database::socketVertrauenswuerdig($socket), sprintf('Verzeichnis %o', $rechte));
+            }
+        } finally {
+            if (is_resource($server)) {
+                fclose($server);
+            }
+            foreach (['m.sock', 'link.sock', 'datei.sock'] as $name) {
+                @unlink($ordner . '/' . $name);
+            }
+            rmdir($ordner);
+        }
+    }
+
+    private static function fehler(int $code): \PDOException {
+        $e = new \PDOException('Testfehler', $code);
+        $e->errorInfo = ['HY000', $code, 'Testfehler'];
+        return $e;
     }
 
     private function brauchtPdoMysql(): void {

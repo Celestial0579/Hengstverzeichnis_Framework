@@ -35,10 +35,10 @@ $limitReached = $activeCount >= $maxKeys;
     </h1>
 
     <p style="color: var(--text-muted); margin-bottom: 1.5rem;">
-        Die JSON-API (<code>/api/horses</code>) ist ausschließlich mit einem gültigen Schlüssel erreichbar.
+        Die JSON-API (<code>/api/…</code>) ist ausschließlich mit einem gültigen Schlüssel erreichbar.
         Ein Schlüssel darf immer <strong>höchstens das, was du selbst darfst</strong> &ndash; verlierst du ein Recht,
         verliert es der Schlüssel sofort mit. Du kannst einen Schlüssel zusätzlich bewusst auf weniger Rechte einschränken.
-        Details siehe <code>docs/api.md</code>.
+        Details siehe <code>docs/api.md</code>, maschinenlesbar unter <a href="/api/openapi"><code>/api/openapi</code></a>.
     </p>
 
     <?php if ($error !== null): ?>
@@ -64,7 +64,7 @@ $limitReached = $activeCount >= $maxKeys;
                 <?= htmlspecialchars($newToken) ?>
             </code>
             <p style="margin-top: 0.75rem; margin-bottom: 0; font-size: 0.9rem; color: var(--text-muted);">
-                Verwendung: <code>curl -H "Authorization: Bearer &lt;Schlüssel&gt;" https://.../api/horses</code>
+                Verwendung: <code>curl -H "Authorization: Bearer &lt;Schlüssel&gt;" https://.../api/v1/horses</code>
             </p>
         </div>
     <?php endif; ?>
@@ -114,7 +114,11 @@ $limitReached = $activeCount >= $maxKeys;
                     Angezeigt werden nur Rechte, die du selbst besitzt &ndash; mehr kann ein Schlüssel nie erhalten.
                 </p>
                 <p style="margin: 0.4rem 0 0 0; font-size: 0.85rem; color: var(--text-muted);">
-                    Die Namen von Züchtern, Besitzern und Deckstationen liefert <code>/api/horses</code> nur, wenn der Schlüssel zusätzlich &bdquo;Kontakte &rarr; Lesen&ldquo; trägt; sonst sind diese Felder leer (<code>null</code>).
+                    Die Namen von Züchtern, Besitzern und Deckstationen liefert die API nur, wenn der Schlüssel zusätzlich &bdquo;Kontakte &rarr; Lesen&ldquo; trägt; sonst sind diese Felder leer (<code>null</code>).
+                </p>
+                <p style="margin: 0.4rem 0 0 0; font-size: 0.85rem; color: var(--text-muted);">
+                    <strong>Private Kontaktdaten:</strong> E-Mail, Telefon und Anschrift nicht freigegebener Kontakte liefert die API nur, wenn hier
+                    &bdquo;Kontakte &rarr; Intern lesen&ldquo; einzeln angehakt ist. &bdquo;Alle meine aktuellen Rechte&ldquo; genügt dafür nicht.
                 </p>
             </fieldset>
 

@@ -20,6 +20,11 @@
 //            vor der Einlösung "BEREIT", dann ERGEBNIS=OK|NEIN
 //   totp     <user_id> <zeitschlitz>
 //            ERGEBNIS=OK|NEIN
+//   papierkorb <user_id>
+//            ERGEBNIS=GELOESCHT|ABGELEHNT
+//   entzug   <user_id>
+//            entzieht alle Gruppen wie UserController::update()
+//            ERGEBNIS=ENTZOGEN|ABGELEHNT
 //
 // Die Datenbank kommt wie im Testprozess aus der Umgebung (tests/bootstrap.php).
 
@@ -27,6 +32,7 @@ require __DIR__ . '/../bootstrap.php';
 
 use App\Database;
 use App\Security\EmailSecondFactor;
+use App\Security\LetztesAdminKonto;
 use App\Security\OneTimeProofs;
 use App\Security\RateLimiter;
 
@@ -67,6 +73,25 @@ switch ($modus) {
     case 'totp':
         [$userId, $slice] = $args + ['0', '0'];
         echo OneTimeProofs::consumeTotpSlice((int)$userId, (int)$slice) ? "ERGEBNIS=OK\n" : "ERGEBNIS=NEIN\n";
+        break;
+
+    case 'papierkorb':
+        [$userId] = $args + ['0'];
+        echo LetztesAdminKonto::inPapierkorb(Database::getInstance(), (int)$userId)
+            ? "ERGEBNIS=GELOESCHT\n"
+            : "ERGEBNIS=ABGELEHNT\n";
+        break;
+
+    case 'entzug':
+        [$userId] = $args + ['0'];
+        $db = Database::getInstance();
+        $db->beginTransaction();
+        $erlaubt = LetztesAdminKonto::entzugErlaubt($db, (int)$userId, []);
+        if ($erlaubt) {
+            $db->prepare('DELETE FROM user_groups WHERE user_id = ?')->execute([(int)$userId]);
+        }
+        $db->commit();
+        echo $erlaubt ? "ERGEBNIS=ENTZOGEN\n" : "ERGEBNIS=ABGELEHNT\n";
         break;
 
     default:

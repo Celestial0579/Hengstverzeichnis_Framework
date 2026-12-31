@@ -5,6 +5,8 @@ namespace App\Controllers;
 
 use App\Database;
 use App\Helper\Paginator;
+use App\Service\HorseSearchCriteria;
+use App\Service\HorseSearchSql;
 
 /**
  * Class ApiController
@@ -70,10 +72,8 @@ class ApiController extends JsonApiController {
 
     /**
      * GET /api/horses/show?ueln=... - Einzelnes Pferd über seine UELN
-     * (Unique Equine Life Number). Aus Konsistenz mit dem restlichen Routing
-     * des Kerns (App\Router unterstützt ausschließlich exakte Pfade, keine
-     * Platzhalter-Segmente wie /api/horses/{ueln}) als Query-Parameter statt
-     * Pfad-Segment umgesetzt.
+     * (Unique Equine Life Number). Ältere Adresse, bleibt unverändert; unter
+     * /api/v1 führt die id zum Pferd, siehe showV1().
      */
     public function show(): void {
         $this->requireApiKey();
@@ -93,6 +93,100 @@ class ApiController extends JsonApiController {
         $this->respondJson(['data' => $this->transform($horses[0])]);
     }
 
+    /** Filter, die Kontaktnamen treffen und deshalb `contacts.view` verlangen. */
+    private const KONTAKTFILTER = ['q_breeder', 'q_owner', 'q_keeper', 'q_station'];
+
+    /**
+     * GET /api/v1/horses - Liste und Suche mit den Filtern der Katalogseite.
+     *
+     * Die Filter liest und baut dieselbe Stelle wie im Katalog
+     * (HorseSearchCriteria und HorseSearchSql), samt Addon-Filtern - App und
+     * Website finden dasselbe. /api/horses behält seinen eigenen, kleineren
+     * Filtersatz: Dort sucht `color` nach einem Teilstring, hier gilt
+     * `q_color` genau.
+     */
+    public function listV1(): void {
+        $this->requireApiKey();
+        $this->requirePermission('horses', 'view');
+        $this->checkQuery(array_fill_keys([
+            'search', 'q_name', 'q_ueln', 'q_color', 'q_breed', 'q_description', 'q_sire', 'q_dam', ...self::KONTAKTFILTER,
+        ], 'text') + array_fill_keys([
+            'birth_year_from', 'birth_year_to', 'death_year_from', 'death_year_to', 'height_from', 'height_to',
+        ], 'zahl') + [
+            'birth_date_from' => 'datum',
+            'birth_date_to' => 'datum',
+            'q_sex' => HorseSearchCriteria::SEXES,
+            'q_status' => HorseSearchCriteria::STATUSES,
+        ]);
+        [$page, $perPage] = $this->readPage();
+
+        // Ohne das Recht träfen diese Filter nichts. Eine leere Liste sähe aus
+        // wie "gibt es nicht" - deshalb die klare Absage.
+        foreach (self::KONTAKTFILTER as $name) {
+            if (trim((string)($_GET[$name] ?? '')) !== '') {
+                $this->requirePermission('contacts', 'view');
+            }
+        }
+
+        $bau = new HorseSearchSql(true, $this->apiCan('contacts', 'view'));
+        $kriterien = HorseSearchCriteria::fromRequest($_GET, true);
+        $kriterien->applyTo($bau);
+        $whereSql = $bau->whereSql();
+        $bindings = $kriterien->params();
+
+        $stmt = Database::getInstance()->prepare("SELECT COUNT(*) {$bau->joinSql()} WHERE {$whereSql}");
+        $stmt->execute($bindings);
+        $total = (int)$stmt->fetchColumn();
+        $horses = $this->ladePferde($bau, $whereSql, $bindings, $perPage, ($page - 1) * $perPage);
+
+        $this->respondPage(array_map([$this, 'transform'], $horses), $page, $perPage, $total);
+    }
+
+    /** GET /api/v1/horses/{id} */
+    public function showV1(int $id): void {
+        $this->requireApiKey();
+        $this->requirePermission('horses', 'view');
+
+        $horses = $this->ladePferde(
+            new HorseSearchSql(true, $this->apiCan('contacts', 'view')),
+            'h.id = ? AND h.deleted_at IS NULL AND h.is_published = 1',
+            [$id],
+            1,
+            0
+        );
+        if ($horses === []) {
+            $this->respondJson(['error' => 'not_found', 'message' => 'Kein Pferd mit dieser ID gefunden.'], 404);
+        }
+
+        $this->respondJson(['data' => $this->transform($horses[0])]);
+    }
+
+    /**
+     * GET /api/v1/horses/filters - Auswahllisten für die Suche.
+     *
+     * `q_color` vergleicht genau; ohne diese Liste müsste die App die
+     * Farbbezeichnungen raten. Nur Werte veröffentlichter Pferde.
+     */
+    public function filtersV1(): void {
+        $this->requireApiKey();
+        $this->requirePermission('horses', 'view');
+
+        $werte = [];
+        foreach (['color', 'breed'] as $spalte) {
+            $werte[$spalte] = Database::getInstance()->query(
+                "SELECT DISTINCT {$spalte} FROM horses
+                 WHERE {$spalte} IS NOT NULL AND {$spalte} != '' AND deleted_at IS NULL AND is_published = 1
+                 ORDER BY {$spalte} ASC"
+            )->fetchAll(\PDO::FETCH_COLUMN);
+        }
+
+        $this->respondJson(['data' => [
+            'colors' => $werte['color'],
+            'breeds' => $werte['breed'],
+            'sexes' => HorseSearchCriteria::SEXES,
+            'statuses' => HorseSearchCriteria::STATUSES,
+        ]]);
+    }
 
     /**
      * Zentrale Abfrage für beide Endpunkte - bewusst ein eigener, schlanker
@@ -115,15 +209,31 @@ class ApiController extends JsonApiController {
             return [];
         }
 
-        $db = Database::getInstance();
-
         [$whereSql, $bindings] = $this->buildFilters($params);
+
+        return $this->ladePferde(
+            new HorseSearchSql(true, $this->apiCan('contacts', 'view')),
+            $whereSql,
+            $bindings,
+            $limit,
+            $offset
+        );
+    }
+
+    /**
+     * Lädt die Pferde zu einer fertigen WHERE-Klausel - eine Feldliste für
+     * alle Adressen, die Pferde ausgeben. `horses.view` prüft der Aufrufer.
+     *
+     * @param array<int, mixed> $bindings
+     * @return array<int, array<string, mixed>>
+     */
+    private function ladePferde(HorseSearchSql $bau, string $whereSql, array $bindings, ?int $limit, int $offset): array {
+        $db = Database::getInstance();
 
         // Pagination direkt in SQL (#125); Züchter/Besitzer aggregiert statt
         // über multiplizierende JOINs - ein Pferd mit mehreren Besitzern erzeugt
         // so genau EINEN API-Datensatz - und nur veröffentlichte Kontakte (#121).
         $limitSql = $limit !== null ? "LIMIT ? OFFSET ?" : "";
-        $bau = new \App\Service\HorseSearchSql(true, $this->apiCan('contacts', 'view'));
 
         // Denormalisierte Kopie des Stationsnamens unterdrücken, wenn die Station
         // öffentlich nicht sichtbar ist: der bs-JOIN unten ist auf is_published = 1 AND

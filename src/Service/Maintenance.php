@@ -590,6 +590,17 @@ final class Maintenance {
             return;
         }
 
+        if (\App\Api\Problem::gilt()) {
+            \App\Api\Problem::senden(
+                503,
+                'maintenance',
+                'Die Anwendung wird gerade gewartet. Bitte später erneut versuchen.',
+                [],
+                ['Retry-After: ' . self::RETRY_AFTER_SECONDS]
+            );
+            exit;
+        }
+
         // Locale ohne Datenbank bestimmen: Die reguläre Auflösung
         // (Translator::resolveRequestLocale()) braucht die Settings aus der
         // Datenbank - hier steht nur die bereits in config.php gestartete

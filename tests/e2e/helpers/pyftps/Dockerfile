@@ -1,7 +1,7 @@
 # FTPS-Backup-Ziel für den E2E-Nachtlauf. pyftpdlib (reiner Python-FTPS) statt
 # pure-ftpd/vsftpd: pure-ftpd erzwingt TLS-Session-Reuse (PHPs ftp-Ext kann das
-# nicht), vsftpd segfaultet in verschachtelter Containerisierung. Siehe
-# lehren.json "backup-testserver-sehen-aus-wie-app-bugs".
+# nicht), vsftpd segfaultet in verschachtelter Containerisierung. Beides sähe
+# im Lauf wie ein Fehler der App aus.
 # Basisimage per Digest, pip-Pakete per Hash gepinnt (Scorecard
 # Pinned-Dependencies, wie das Haupt-Dockerfile). Tag: python:3.12-slim
 FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b

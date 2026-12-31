@@ -112,7 +112,7 @@ Diese Variante braucht keine `config/db_config.php` und funktioniert zuverlässi
 
 | Variable        | Pflicht | Default            | Beschreibung |
 |------------------|:---:|---------------------|--------------|
-| `DB_HOST`        | –  | `127.0.0.1`          | DB-Host oder Unix-Socket-Pfad (beginnt mit `/`) |
+| `DB_HOST`        | –  | `127.0.0.1`          | DB-Host oder Unix-Socket-Pfad (beginnt mit `/`). `127.0.0.1` und `::1` sind reines TCP; wer den lokalen Socket meint, trägt `localhost` oder den Pfad ein |
 | `DB_PORT`        | –  | `3306`               | DB-Port |
 | `DB_NAME`        | –  | `hengstverzeichnis`  | Datenbankname |
 | `DB_USER`        | ✅ | –                    | DB-Benutzername |
@@ -121,6 +121,7 @@ Diese Variante braucht keine `config/db_config.php` und funktioniert zuverlässi
 | `DB_SSL_VERIFY`  | –  | `true`, sobald `DB_SSL_CA` gesetzt ist, sonst `false` | Server-Zertifikat der DB verifizieren. Ohne Prüfung ist die Verbindung zwar verschlüsselt, aber nicht authentifiziert – eine hinterlegte CA-Datei bliebe wirkungslos |
 | `DB_SSL_CA`      | –  | –                    | Pfad zur CA-Datei, falls `DB_SSL=true`. Ohne Angabe gilt der Zertifikatsspeicher des Systems; gibt es keinen, scheitert die Verbindung, statt unverschlüsselt zu laufen |
 | `APP_KEY`        | ✅ | –                    | 32-Byte-Hex-Schlüssel (AES-256-GCM) für verschlüsselte Werte (u. a. SMTP-Passwort, TOTP-Secrets) |
+| `BACKUP_KEY`     | – (empfohlen mit externen Backups) | – (Sicherungen unverschlüsselt, Warnung unter Admin → Backups) | Eigener Schlüssel (mindestens 32 Zeichen, nicht der `APP_KEY`), mit dem jede externe Sicherung vor dem Hochladen verschlüsselt wird. **Zusätzlich außerhalb des Servers aufbewahren**, ohne ihn lässt sich keine davon öffnen. Siehe [docs/security.md](docs/security.md) |
 | `APP_URL`        | – (dringend empfohlen) | – | Feste Basis-URL der Instanz für Links in Mails. **Ohne `APP_URL`, `TRUSTED_HOSTS` und Stamm-URL (Admin → Systemeinstellungen) werden Passwort-Reset-, Verifizierungs- und Adressbestätigungs-Mails nicht verschickt**, Selbstregistrierung und Adressänderung sind gesperrt (Schutz vor Reset-Link-Poisoning, siehe `docs/security.md`). Die Stamm-URL in den Systemeinstellungen hat Vorrang. Ohne sie und ohne `base_url` binden Passkeys an den geprüften Host der Anfrage — ein späterer Wechsel auf einen anderen Hostnamen macht so registrierte Passkeys unbrauchbar (siehe `docs/security.md`, „Passkeys“) |
 | `APP_ENV`        | –  | `production`, sobald die Instanz konfiguriert ist (DB-Env-Variablen oder `db_config.php`); `development` nur im unkonfigurierten Checkout | `production` deaktiviert Fehlerausgaben im Browser. Protokolliert wird in **beiden** Betriebsarten alles (`error_log`) |
 | `TRUSTED_PROXIES`| –  | – (kein Proxy vertraut) | Kommagetrennte Liste vertrauenswürdiger Reverse-Proxy-IPs/-Netze, siehe unten |

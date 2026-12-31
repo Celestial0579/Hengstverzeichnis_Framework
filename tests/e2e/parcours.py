@@ -12,7 +12,11 @@ from playwright.sync_api import sync_playwright
 BASE = os.environ["BASE_URL"].rstrip("/")
 OUT = os.environ.get("OUT_DIR", "/out")
 LABEL = os.environ.get("RUN_LABEL", "lauf")
-ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "hvadmin@dev.firestrike.de")
+# Domain der Test-Postfächer. Standard ist die reservierte Beispiel-Domain;
+# ein Lauf gegen echte Postfächer setzt MAIL_DOMAIN (bzw. die einzelnen
+# Adressen) per Umgebung.
+MAIL_DOMAIN = os.environ.get("MAIL_DOMAIN", "example.com")
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", f"hvadmin@{MAIL_DOMAIN}")
 ADMIN_PW = os.environ["ADMIN_PASSWORD"]
 DO_SETUP = os.environ.get("DO_SETUP", "auto")  # auto|wizard|skip  (wizard = Formular zeigen)
 PHASES = os.environ.get("PHASES", "all")       # z.B. "extern,sso" oder "all"
@@ -31,7 +35,8 @@ FTPS_USER = os.environ.get("FTPS_USER", "testftp")
 FTPS_PW = os.environ.get("FTPS_PW", "")
 SMTP_HOST = os.environ.get("SMTP_HOST", "mailserver")
 SMTP_PORT = os.environ.get("SMTP_PORT", "587")
-SMTP_USER = os.environ.get("SMTP_USER", "hvadmin@dev.firestrike.de")
+SMTP_USER = os.environ.get("SMTP_USER", f"hvadmin@{MAIL_DOMAIN}")
+TEST_MAIL = os.environ.get("TEST_MAIL", f"hvadmin@{MAIL_DOMAIN}")
 SMTP_PW = os.environ.get("SMTP_PW", "")
 ROUNDCUBE_URL = os.environ.get("ROUNDCUBE_URL", "")
 OIDC_LABEL = os.environ.get("OIDC_LABEL", "")
@@ -476,9 +481,9 @@ def run():
                 return False
             secret = m.group(1)
             log(f"  2FA-Secret gescraped ({secret[:4]}…)")
-            # Vollständiges Secret in eine Sidecar-Datei (NICHT in Chat/INDEX/Share) —
-            # wird nach dem Lauf in die KeePass-Datei übernommen, damit der Benutzer
-            # sich an der bleibenden Instanz mit 2FA anmelden kann.
+            # Vollständiges Secret in eine Sidecar-Datei (NICHT in INDEX/Share) —
+            # damit man sich nach dem Lauf an einer bleibenden Instanz mit 2FA
+            # anmelden kann.
             try:
                 with open(os.path.join(OUT, "totp_secret.txt"), "w") as fsec:
                     fsec.write(secret + "\n")
@@ -646,7 +651,7 @@ def run():
             post(page, "/admin/contacts/store",
                  {"csrf_token": c, "name": "Gestüt Nordlicht", "contact_person": "A. Nord",
                   "address": "Weideweg 1\n24000 Kiel", "phone": "0431 12345",
-                  "email": "deckstation@dev.firestrike.de", "website": "https://gestuet-nordlicht.example.org",
+                  "email": f"deckstation@{MAIL_DOMAIN}", "website": "https://gestuet-nordlicht.example.org",
                   "is_published": "1", "contact_public": "1"})
             ids["station"] = find_id(page, "/admin/contacts", "Gestüt Nordlicht")
             shot(page, "admin-stationen", "Kontaktverwaltung mit Deckstation", "/admin/contacts")
@@ -743,7 +748,7 @@ def run():
                 post(page, "/plugin/verkaufsboerse/verwaltung/store",
                      {"csrf_token": c, "horse_id": str(ids["solo"] or ids["haupt"]),
                       "price": "15000", "description": "Umgänglich, gut geritten.",
-                      "contact_email": "verkauf@dev.firestrike.de", "listed_until": "2026-12-31"})
+                      "contact_email": f"verkauf@{MAIL_DOMAIN}", "listed_until": "2026-12-31"})
                 shot(page, "verkauf-verwaltung", "Verkaufsbörse-Verwaltung", "/plugin/verkaufsboerse/verwaltung")
 
             # DSGVO-Anfrage (öffentlich) -> /admin/gdpr
@@ -943,12 +948,12 @@ def run():
             post(page, "/admin/mail-settings",
                  {"csrf_token": c, "mail_driver": "smtp", "smtp_host": SMTP_HOST, "smtp_port": SMTP_PORT,
                   "smtp_encryption": "tls", "smtp_user": SMTP_USER, "smtp_pass": SMTP_PW,
-                  "mail_from_email": "hvadmin@dev.firestrike.de", "mail_from_name": "Hengstverzeichnis Test",
-                  "admin_notification_email": "hvadmin@dev.firestrike.de"})
+                  "mail_from_email": TEST_MAIL, "mail_from_name": "Hengstverzeichnis Test",
+                  "admin_notification_email": TEST_MAIL})
             shot(page, "mail-konfiguriert", "SMTP-Einstellungen konfiguriert", "/admin/mail-settings")
             try:
                 if page.query_selector('form[action*="/admin/mail-settings/test"] [name="test_email"]'):
-                    page.fill('form[action*="/admin/mail-settings/test"] [name="test_email"]', "hvadmin@dev.firestrike.de")
+                    page.fill('form[action*="/admin/mail-settings/test"] [name="test_email"]', TEST_MAIL)
             except Exception: pass
             click_submit(page, "/admin/mail-settings/test", "SMTP-Test per echtem Button-Klick", "mail-test", expect="erfolgreich versendet")
 

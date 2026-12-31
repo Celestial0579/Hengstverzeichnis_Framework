@@ -8,14 +8,68 @@ Breaking Changes sind jederzeit möglich).
 
 ## [Unreleased]
 
+## [0.9.4] – 2026-12-31
+
+**Sicherheitsfreigabe zu GHSA-qc6v-rqwv-jc52.** Kein Schema-Schritt gegenüber
+0.9.3, Kern-Linie bleibt 0.9. Vor dem Update nur prüfen, wer ohne Docker über
+den Unix-Socket mit der Datenbank verbunden ist: Dann muss `localhost` oder der
+Socket-Pfad in `config/db_config.php` stehen (siehe Sicherheit). Bei Docker
+genügt `docker compose pull && docker compose up -d`.
+
+**Zweierlei vorher wissen:** Die erste Cron-Ausführung nach dem Update leert die
+IP-Adressen in allen Protokolleinträgen, die älter als 90 Tage sind. Das lässt
+sich nicht zurücknehmen. Und wer Sicherungen auf einen WebDAV-Server ohne TLS
+legt, muss dort auf `https://` umstellen.
+
 ### Hinzugefügt
 
+- **JSON-API beschrieben nach OpenAPI 3.1** unter `/api/openapi`, ohne
+  Schlüssel abrufbar. Ein Test hält jede echte Antwort gegen die Datei.
+- **API-Fassung 1 unter `/api/v1`** für Apps: `/horses` (alle Filter des
+  Katalogs), `/horses/filters`, `/horses/{id}`, `/horses/{id}/pedigree`,
+  `/horses/{id}/media`, `/contacts`, `/contacts/{id}` und `/stats`. Fehler
+  kommen dort immer als JSON nach RFC 9457, unbrauchbare Angaben ergeben `400`
+  statt einer ungefilterten Liste, Listen haben höchstens 100 Einträge je
+  Seite. `/api/horses`, `/api/horses/show` und `/api/stats` antworten
+  unverändert; den Umstieg beschreibt `docs/api.md`.
+- Private Kontaktdaten nicht freigegebener Kontakte gibt die API nur mit einem
+  Schlüssel heraus, bei dem „Kontakte → Intern lesen“ einzeln angehakt ist.
+  „Alle meine Rechte“ genügt nicht.
 - Inhalte sind maschinenlesbar für KI-Training und Text- und Data-Mining
   gesperrt: Vorbehalt in `robots.txt`, `ai.txt`, `/.well-known/tdmrep.json`
   und in den Kopfzeilen `tdm-reservation` und `X-Robots-Tag`. `robots.txt`
   sperrt zusätzlich Firmendaten-Sammler wie CompanySpotter und weitere
   KI-Crawler. Suchmaschinen bleiben erlaubt. Wer das nicht will, passt diese
   Dateien und `public/.htaccess` an.
+- Systemeinstellung „Unveröffentlichte Vorfahren im Stammbaum mit Name und
+  Lebensnummer nennen“ (`pedigree_name_unpublished`, Standard aus). Der Ast
+  endet dann nicht mehr beim ersten unveröffentlichten Pferd. Es gibt keinen
+  Link und keine weiteren Angaben; Addons und die API bekommen den Baum wie
+  bisher.
+- Systemeinstellung „Pferdeseite in der Einbettung im Rahmen öffnen“
+  (`embed_horse_detail`, Standard aus). Wirkt nur mit freigegebener Domain
+  (`EMBED_ALLOWED_DOMAINS`).
+
+### Behoben
+
+- Dunkles Design: Statusfarben in Pferdeliste, Kontakten, Import, Backup-,
+  Digest- und Update-Seite kommen aus den Theme-Farben statt aus festen hellen
+  Tönen (#545).
+- Addon-Update: War ein Addon in den zwei Sekunden vor dem Update noch in
+  Gebrauch, richtete der Kern es mit dem alten Code ein, den OPcache noch
+  hielt. Neue Tabellen fehlten dann, bis jemand das Addon von Hand aus- und
+  wieder einschaltete. Der alte Code wird jetzt vorher verworfen.
+- HEAD-Anfragen bekommen dieselbe Antwort wie GET statt 404, etwa von
+  Überwachungen und Linkprüfern. Bestätigungslinks, Cron und Addon-Seiten sind
+  ausgenommen, damit eine bloße Prüfung nichts auslöst.
+- Pferde- und Kontaktseiten nennen den Seitennamen jetzt auch im Titel des
+  Browser-Tabs, wie alle anderen Seiten.
+- Auf dem Telefon lassen sich Start- und Pferdeseite nicht mehr seitlich
+  verschieben: Die Leiste über dem Stammbaum bricht um, die Überschrift der
+  Startseite passt sich der Breite an.
+- Alle Seiten nutzen die ganze Fensterbreite statt höchstens 1200 px. Breite
+  Listen wie die Kontakte müssen am Rechner nicht mehr seitlich gescrollt
+  werden; Formulare und Texte behalten ihre Lesebreite und stehen mittig.
 
 ### Geändert
 
@@ -27,10 +81,53 @@ Breaking Changes sind jederzeit möglich).
 
 ### Sicherheit
 
+- **`php:8.5-apache`: PHP 8.5.12 → 8.5.14** mit 33 CVE-markierten
+  Korrekturen. Den Kern betreffen vor allem zwei Speicherfehler im
+  Apache-Modul (CVE-2026-151113, CVE-2026-150630), das Umgehen der
+  MySQL-Maskierung mit dem Zeichensatz gb18030 (CVE-2026-151070) und zwei
+  Fehler in der Sitzungsverwaltung (CVE-2026-126714, CVE-2026-115560).
+- **Anmeldung: Entsperrlink per Mail statt nur einer Rechenaufgabe.** Nach zehn
+  Fehlversuchen gegen ein Konto in 15 Minuten genügte eine Rechenaufgabe, die
+  auch ein Skript löst. Konten mit bestätigter E-Mail-Adresse brauchen dann
+  zusätzlich einen Link aus einer Mail. Ausgesperrt wird niemand: Der Link gilt
+  24 Stunden, „Passwort vergessen“ gibt den Browser ebenfalls frei, und ohne
+  Adresse oder ohne Mailversand bleibt es bei der Rechenaufgabe.
+- **Externe Sicherungen lassen sich verschlüsseln.** Mit dem neuen
+  `BACKUP_KEY` geht jede Sicherung nur noch verschlüsselt an S3, FTPS oder
+  WebDAV. Ohne den Schlüssel ändert sich nichts, *Admin → Backups* warnt dann.
+  Öffnen mit `php database/backup-entschluesseln.php <datei>`. **Den Schlüssel
+  unbedingt auch außerhalb des Servers aufbewahren.**
+- **IP-Adressen im Protokoll nur noch 90 Tage.** Eine tägliche Cron-Aufgabe
+  leert sie in älteren Einträgen, der Eintrag selbst bleibt. Der erste Lauf
+  nach dem Update betrifft alle älteren Einträge und lässt sich nicht
+  zurücknehmen.
+- **Die Gruppe „Administrator“ lässt sich dem letzten Admin-Konto nicht mehr
+  entziehen**, auch nicht, wenn sich zwei Admins im selben Moment gegenseitig
+  die Rechte nehmen. Das Benutzerformular speichert außerdem alles oder nichts.
+- **WebDAV-Sicherungen nur noch über `https://`.** Unverschlüsselt geht es nur
+  noch zur eigenen Maschine, sonst gingen Passwort und Datenbank im Klartext
+  übers Netz.
+- **Nach der Ersteinrichtung bleibt `/setup` geschlossen**, auch wenn es kein
+  Admin-Konto mehr gibt; das letzte Admin-Konto lässt sich nicht löschen. Den
+  Rückweg beschreibt `docs/security.md`.
+- Anmeldeversuche mit unbekannter Kennung stehen nur noch als Prüfwert in der
+  Datenbank, und die Tabelle leert sich nach sieben Tagen.
+- Der Rückweg eines unterbrochenen Updates wird nur geladen, wenn das Update
+  aus dem Admin-Bereich eingeschaltet ist. Im Docker-Abbild ist es das nicht.
 - `security/compose.scan.yml`: kein Rückfallwert `scan-root` mehr für das
   MariaDB-Root-Passwort der Scan-Instanz; `DB_ROOT_PASS` muss gesetzt sein
   (wie schon `DB_PASS`). `run-security-scan.sh` setzt beides immer auf
   Zufallswerte, es ändert sich nur der Start der Datei ohne das Skript (#543).
+- **Datenbankverbindung: kein stiller Wechsel zu einem anderen lokalen Server**
+  (GHSA-qc6v-rqwv-jc52, mittel). Der Rückfall auf den Unix-Socket greift nur
+  noch bei `DB_HOST=localhost` und nur, wenn dort kein Server geantwortet hat
+  (`2002`, `2003`, `2006`). Bisher galt er auch für `127.0.0.1` und `::1` und
+  nach jedem Fehler, etwa einer abgelehnten Anmeldung oder gescheitertem TLS.
+  `/tmp/mysql.sock` wird nicht mehr versucht, ebenso kein Socket, der ein
+  symbolischer Link ist oder in einem für alle beschreibbaren Verzeichnis
+  liegt. **Vor dem Update prüfen:** Wer `127.0.0.1` eingetragen hat (oder
+  `DB_HOST` weglässt, dann gilt `127.0.0.1`) und nur über den Socket verbunden
+  war, trägt jetzt `localhost` oder den Socket-Pfad ein.
 
 ## [0.9.3] – 2026-11-18
 

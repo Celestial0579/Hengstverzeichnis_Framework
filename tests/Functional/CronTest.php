@@ -23,8 +23,10 @@ class CronTest extends FunctionalTestCase {
 
     /** Aufgaben, die der Kern registriert und die deshalb laufen dürfen. */
     private const BEKANNTE_AUFGABEN = [
+        'audit_logs.ip_cleanup',
         'backup.external',
         'digest.admin_editor',
+        'login_attempts.cleanup',
         'update.check',
         'users.deactivate_dormant',
         'users.purge_unverified',
@@ -45,6 +47,19 @@ class CronTest extends FunctionalTestCase {
         $response = $admin->get('/admin/cron');
         $this->assertSame(200, $response->statusCode);
         $this->assertStringContainsString('Automatisierung (Cron)', $response->body);
+    }
+
+    /**
+     * Diese Aufgaben laufen ohne jede Einstellung. Fehlt ihre Anmeldung in
+     * public/index.php, laufen sie nie - und niemand merkt es, weil die
+     * übrigen Tests nur unbekannte Aufgaben beanstanden, keine fehlenden.
+     */
+    public function testFesteAufgabenSindAngemeldet(): void {
+        $seite = $this->authenticatedClient()->get('/admin/cron');
+
+        preg_match_all('#<code>([a-z_]+\.[a-z_]+)</code>#', $seite->body, $treffer);
+        $fest = ['audit_logs.ip_cleanup', 'login_attempts.cleanup', 'users.deactivate_dormant', 'users.purge_unverified'];
+        $this->assertSame([], array_values(array_diff($fest, $treffer[1])), 'Nicht angemeldet');
     }
 
     public function testRegenerateCronSecretRequiresCsrfToken(): void {

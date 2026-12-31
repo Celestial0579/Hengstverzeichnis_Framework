@@ -65,6 +65,16 @@ class ResponsiveLintTest extends TestCase {
         );
     }
 
+    /** Beides schob auf dem Telefon die ganze Seite zur Seite (gemessen bei 390px: 703 und 424px breit). */
+    public function testStammbaumLeisteUndStartTitelPassenAufsTelefon(): void {
+        $css = (string)file_get_contents(self::VIEWS_DIR . '/../../public/css/style.css');
+        $this->assertStringContainsString('class="aktionen stammbaum-leiste"', (string)file_get_contents(self::VIEWS_DIR . '/public_horse_detail.php'));
+        $this->assertMatchesRegularExpression('/\.aktionen \{[^}]*flex-wrap: wrap;/', $css);
+        $this->assertMatchesRegularExpression('/\.stammbaum-leiste \.btn \{[^}]*width: auto;/', $css);
+        $this->assertStringContainsString('<h1 class="start-titel">', (string)file_get_contents(self::VIEWS_DIR . '/public_home.php'));
+        $this->assertMatchesRegularExpression('/\.start-titel \{[^}]*font-size: clamp\([^}]*overflow-wrap: anywhere;/', $css);
+    }
+
     /**
      * Kein Raster mit fest gezählten Spalten.
      *

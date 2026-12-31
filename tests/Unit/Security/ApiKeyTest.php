@@ -202,4 +202,10 @@ class ApiKeyTest extends TestCase {
 
         return $pdo;
     }
+
+    /** "Alle meine Rechte" ist keine ausdrückliche Vergabe - ohne Blick in die Datenbank. */
+    public function testUnbeschraenkterSchluesselTraegtKeinRechtAusdruecklich(): void {
+        $this->assertFalse(ApiKey::permitsExplicitly(['user_id' => 1, 'scope' => null], 'contacts', 'internal'));
+        $this->assertFalse(ApiKey::permitsExplicitly(['user_id' => 1, 'scope' => ['contacts.view']], 'contacts', 'internal'));
+    }
 }

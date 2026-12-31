@@ -1254,6 +1254,10 @@ final class PluginManager {
             return;
         }
 
+        if (!array_key_exists($slug, $this->geladeneStempel)) {
+            self::vergissUebersetztenCode($info['dir']);
+        }
+
         try {
             $instance = $this->instantiatePlugin($slug, $info);
             if ($instance !== null && method_exists($instance, 'install')) {
@@ -1265,6 +1269,33 @@ final class PluginManager {
                 "plugin",
                 $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine()
             );
+        }
+    }
+
+    /**
+     * Verwirft den von OPcache übersetzten Code eines Addons.
+     *
+     * OPcache sieht nur alle `opcache.revalidate_freq` Sekunden (Standard 2)
+     * nach, ob sich eine Datei geändert hat. War das Addon kurz vor dem Update
+     * noch in Gebrauch, lieferte require_once in dieser Spanne die ALTE Klasse:
+     * install() der alten Version lief, die neue galt als eingerichtet, und
+     * ihre Tabellen fehlten auf Dauer.
+     */
+    private static function vergissUebersetztenCode(string $dir): void {
+        if (!function_exists('opcache_invalidate')) {
+            return;
+        }
+        try {
+            $dateien = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)
+            );
+            foreach ($dateien as $datei) {
+                if ($datei->isFile() && $datei->getExtension() === 'php') {
+                    @opcache_invalidate($datei->getPathname(), true);
+                }
+            }
+        } catch (\Throwable $e) {
+            // Verzeichnis nicht lesbar: instantiatePlugin() meldet das gleich selbst.
         }
     }
 

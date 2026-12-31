@@ -805,6 +805,33 @@ class Mailer {
     }
 
     /**
+     * Entsperrlink der kontoweiten Anmeldebremse (Audit T23, siehe
+     * App\Security\Entsperrlink). Der Link meldet niemanden an.
+     */
+    public function sendEntsperrlink(string $userEmail, string $token, int $gueltigStunden): bool {
+        $siteName = $this->siteName();
+        $basis = $this->trustedBase('Entsperrlink');
+        if ($basis === null) {
+            return false;
+        }
+        $url = $basis . "login/entsperren?token={$token}";
+
+        $subject = "Anmeldung freigeben - {$siteName}";
+        $html = "
+            <div style='font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e0e0e0; border-radius: 8px;'>
+                <h2 style='color: #2a52be;'>Anmeldung freigeben</h2>
+                <p>Für Ihr Konto bei <strong>{$siteName}</strong> gab es viele fehlgeschlagene Anmeldeversuche. Zum Schutz ist die Anmeldung deshalb vorübergehend nur mit diesem Link möglich.</p>
+                <p><strong>Sie möchten sich gerade anmelden?</strong> Öffnen Sie den Link in dem Browser, in dem Sie sich anmelden, und geben Sie dort Ihr Passwort ein. Der Link ist <strong>{$gueltigStunden} Stunden</strong> gültig:</p>
+                <p style='margin: 25px 0;'><a href='{$url}' style='background: #2a52be; color: #fff; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;'>Anmeldung freigeben</a></p>
+                <p style='font-size: 0.85rem; color: #666;'>Falls der Button nicht funktioniert, kopieren Sie diesen Link in Ihren Browser:<br><a href='{$url}'>{$url}</a></p>
+                <p style='color: #888; font-size: 0.85rem; margin-top: 20px;'><strong>Das waren nicht Sie?</strong> Dann hat jemand versucht, Ihr Passwort zu erraten. Solange Ihr Passwort lang ist und Sie es nur hier verwenden, müssen Sie nichts tun.</p>
+            </div>
+        ";
+
+        return $this->sendTyped('entsperrlink', $userEmail, $subject, $html);
+    }
+
+    /**
      * Verifizierungs-Mail der Selfservice-Registrierung (#83): Der Link
      * bestätigt die E-Mail-Adresse und schaltet damit die Erstanmeldung frei
      * (siehe RegistrationController::verify()).

@@ -316,7 +316,7 @@ Fremdschlüssel auf `users` mit `ON DELETE CASCADE`.
 
 ### `login_attempts`
 Fehlversuchs-Log für `RateLimiter` (siehe [security.md](security.md)),
-`type` ∈ {`login`, `login_ip`, `login_net`, `login_konto`, `2fa`,
+`type` ∈ {`login`, `login_ip`, `login_net`, `login_konto`, `login_entsperrmail`, `2fa`,
 `2fa_email_send`, `backup`, `force_pw_change`, `password_reset`,
 `password_reset_to`, `registration`, `verify_resend`, `dsgvo_attempt`,
 `dsgvo_request`, `profile_*`} — Plugins können eigene `type`-Werte ergänzen,
@@ -341,7 +341,10 @@ Append-only Protokoll aller sicherheits-/datenrelevanten Aktionen
 Wird von `AuditLogger::log()` aus praktisch jedem schreibenden Controller
 heraus befüllt. Siehe [security.md](security.md#audit-log).
 
-**Einzige Ausnahme vom Append-only-Prinzip: die DSGVO-Pseudonymisierung**
+`ip_address` wird nach 90 Tagen geleert (tägliche Aufgabe
+`audit_logs.ip_cleanup`, Tiefenaudit T21), der Eintrag bleibt.
+
+**Weitere Ausnahme vom Append-only-Prinzip: die DSGVO-Pseudonymisierung**
 (Audit N45, Entscheidung D18). Beim Anonymisieren oder Löschen eines Kontakts
 über `/admin/gdpr` ersetzt `AuditLogger::kontaktPseudonymisieren()` in den
 Einträgen, die über ihre Kennung am Kontakt hängen, den Namens- bzw.
@@ -362,7 +365,8 @@ als Legacy-Fallback für ältere Installationen) sowie SMTP-/Mail-Konfiguration
 sonstige Systemeinstellungen — u. a. `feature_visibility__<key>`
 (Sichtbarkeit von Plugin-Zusatzfunktionen), `cron_last_run__<name>`,
 Backup-/Digest-Konfiguration (Zugangsdaten verschlüsselt), `update_channel`,
-`registration_enabled`/`registration_default_group`, `language`,
+`registration_enabled`/`registration_default_group`,
+`pedigree_name_unpublished`/`embed_horse_detail`, `language`,
 `tracking_code` und `base_url`. Wird bei jedem Request in
 `BaseController::__construct()` komplett geladen. Außerdem liegt hier
 `schema_version` — der zuletzt vollständig migrierte Schema-Stand (#213,

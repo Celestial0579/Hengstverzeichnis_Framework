@@ -14,15 +14,17 @@ use App\Security\ClientIp;
  * Einstellungen, Logins, 403-Sicherheitsverstöße, E-Mail-Versand)
  * in der Datenbank-Tabelle `audit_logs` auf.
  *
- * APPEND-ONLY MIT GENAU EINER AUSNAHME (Audit N45, Entscheidung D18): Die
- * DSGVO-Pseudonymisierung. Löscht oder anonymisiert ein Admin einen Kontakt
+ * APPEND-ONLY MIT WENIGEN AUSNAHMEN. Die wichtigste ist die
+ * DSGVO-Pseudonymisierung (Audit N45, Entscheidung D18): Löscht oder anonymisiert ein Admin einen Kontakt
  * über /admin/gdpr, ersetzt kontaktPseudonymisieren() die Namens- und
  * Notizteile der Einträge, die über ihre KENNUNG an diesem Kontakt hängen,
  * durch ENTFERNT. Das Ereignis selbst - wer, wann, welche Kennung - bleibt
  * stehen. Dazu maskiert der einmalige Update-Schritt Einmalcodes und Adressen
- * in der Kategorie `email` (emailProtokollMaskieren()). Sonst ändert nichts
- * einen geschriebenen Eintrag. Bereits erstellte Sicherungen und extern
- * exportierte Protokolle erreicht das nicht.
+ * in der Kategorie `email` (emailProtokollMaskieren()). Außerdem leert eine
+ * tägliche Aufgabe die IP-Adresse nach IP_AUFBEWAHRUNG_TAGE (Audit T21,
+ * ipAdressenLeeren()). Sonst ändert nichts einen geschriebenen Eintrag.
+ * Bereits erstellte Sicherungen und extern exportierte Protokolle erreicht das
+ * nicht.
  */
 class AuditLogger {
 
@@ -41,6 +43,48 @@ class AuditLogger {
      * Kontaktliste (#336), `matches` die Dubletten-Entscheidungen (#355).
      */
     private const KONTAKT_KATEGORIEN = ['contacts', 'persons', 'breeding_stations', 'stations', 'matches'];
+
+    /**
+     * Wie lange die IP-Adresse eines Eintrags stehen bleibt (Audit T21). Sie
+     * ist personenbezogen und nur gebraucht, um einen Vorfall zeitnah
+     * nachzuverfolgen (Art. 5 Abs. 1 lit. e DSGVO). Der Eintrag selbst - wer,
+     * wann, was - bleibt dauerhaft.
+     */
+    public const IP_AUFBEWAHRUNG_TAGE = 90;
+
+    /** Name der täglichen Aufgabe beim Scheduler. */
+    public const TASK_NAME = 'audit_logs.ip_cleanup';
+
+    /** Zeilen je UPDATE: Die Tabelle ist unbegrenzt, eine einzige Anweisung über Jahre sperrte sie zu lange. */
+    private const IP_BLOCK = 5000;
+
+    /** Meldet das tägliche Leeren an - ohne Datenbankzugriff, läuft bei jedem Request. */
+    public static function registerScheduledTask(): void {
+        Scheduler::register(self::TASK_NAME, 86400, [self::class, 'ipAdressenLeeren']);
+    }
+
+    /**
+     * Leert die IP-Adresse aller Einträge, die älter als
+     * IP_AUFBEWAHRUNG_TAGE sind. Fehler gehen an den Scheduler.
+     *
+     * @return int Zahl der geänderten Einträge
+     */
+    public static function ipAdressenLeeren(): int {
+        // created_at = created_at: Die Spalte darf sich nie mitändern, auch
+        // nicht, wenn ein Server sie als ON UPDATE CURRENT_TIMESTAMP anlegt.
+        $stmt = Database::getInstance()->prepare(
+            'UPDATE audit_logs SET ip_address = NULL, created_at = created_at
+             WHERE ip_address IS NOT NULL AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY)
+             LIMIT ' . self::IP_BLOCK
+        );
+        $gesamt = 0;
+        do {
+            $stmt->execute([self::IP_AUFBEWAHRUNG_TAGE]);
+            $geaendert = $stmt->rowCount();
+            $gesamt += $geaendert;
+        } while ($geaendert === self::IP_BLOCK);
+        return $gesamt;
+    }
 
     /**
      * Protokolliert ein Audit-Ereignis in der Datenbank.

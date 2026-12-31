@@ -189,6 +189,27 @@
         </div>
 
         <div class="form-group" style="margin-top: 1.5rem;">
+            <label>👁️ Öffentliche Anzeige</label>
+            <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
+                <input type="checkbox" name="pedigree_name_unpublished" value="1" <?= ($settings['pedigree_name_unpublished'] ?? '0') === '1' ? 'checked' : '' ?> style="width: 16px; height: 16px;">
+                Unveröffentlichte Vorfahren im Stammbaum mit Name und Lebensnummer nennen
+            </label>
+            <small style="color: var(--text-muted); display: block; margin-top: 0.3rem;">
+                Standard: deaktiviert, der Ast endet dann beim ersten unveröffentlichten Pferd. Eingeschaltet erscheinen
+                diese Pferde ohne Link und ohne weitere Angaben. Gelöschte Pferde bleiben verborgen, Addons rechnen
+                weiter nur mit veröffentlichten Pferden.
+            </small>
+            <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal; margin-top: 0.6rem;">
+                <input type="checkbox" name="embed_horse_detail" value="1" <?= ($settings['embed_horse_detail'] ?? '0') === '1' ? 'checked' : '' ?> style="width: 16px; height: 16px;">
+                Pferdeseite in der Einbettung im Rahmen öffnen
+            </label>
+            <small style="color: var(--text-muted); display: block; margin-top: 0.3rem;">
+                Standard: deaktiviert, ein Klick auf ein Pferd verlässt den Rahmen. Wirkt nur auf Seiten, deren Domain für
+                die Einbettung freigegeben ist.
+            </small>
+        </div>
+
+        <div class="form-group" style="margin-top: 1.5rem;">
             <label>📝 Selfservice-Registrierung</label>
             <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; font-weight: normal;">
                 <input type="checkbox" name="registration_enabled" value="1" <?= ($settings['registration_enabled'] ?? '0') === '1' ? 'checked' : '' ?> style="width: 16px; height: 16px;">

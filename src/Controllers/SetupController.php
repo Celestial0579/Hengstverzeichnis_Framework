@@ -99,6 +99,20 @@ class SetupController extends BaseController {
 
         try {
             $db = Database::getInstance();
+
+            // Dauerhafter Merker "Einrichtung abgeschlossen". Ohne ihn hielt
+            // sich die Installation für neu, sobald kein Admin-Konto mehr da
+            // war - etwa nachdem sich zwei Admins im selben Moment
+            // gegenseitig in den Papierkorb gelegt hatten. /setup war dann
+            // anonym nutzbar, samt DROP DATABASE. Ein Werksreset leert
+            // settings und öffnet die Einrichtung damit bewusst wieder
+            // (App\Service\SystemReset).
+            $stmt = $db->prepare("SELECT setting_value FROM settings WHERE setting_key = ?");
+            $stmt->execute([self::SETUP_MERKER]);
+            if ($stmt->fetchColumn() === '1') {
+                return false;
+            }
+
             // Zusätzlich gegen tatsächlich existierende, nicht gelöschte Benutzer
             // prüfen: verwaiste user_groups-Zeilen (z. B. nach einem Werksreset)
             // dürfen die Ersteinrichtung nicht blockieren (#118).
@@ -114,7 +128,13 @@ class SetupController extends BaseController {
                 WHERE g.slug = 'admin'
             ");
             $count = (int)$stmt->fetchColumn();
-            return $count === 0;
+            if ($count === 0) {
+                return true;
+            }
+            // Bestehende Installationen (vor dem Merker) holen ihn hier
+            // einmalig nach.
+            self::setupAbschliessen($db);
+            return false;
         } catch (\PDOException $e) {
             // Table 'users' does not exist yet -> needs setup
             if ($e->getCode() === '42S02' || strpos($e->getMessage(), '42S02') !== false || strpos($e->getMessage(), "doesn't exist") !== false) {
@@ -124,6 +144,22 @@ class SetupController extends BaseController {
             return false;
         } catch (\Throwable $e) {
             return false;
+        }
+    }
+
+    /** settings-Schlüssel des Merkers "Einrichtung abgeschlossen" (siehe needsSetup()). */
+    public const SETUP_MERKER = 'setup_abgeschlossen';
+
+    /**
+     * Setzt den Merker. Scheitert das, bleibt es bei der bisherigen Regel
+     * (Admin-Konto vorhanden) - der nächste Request versucht es erneut.
+     */
+    private static function setupAbschliessen(PDO $db): void {
+        try {
+            $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES (?, '1') ON DUPLICATE KEY UPDATE setting_value = '1'")
+                ->execute([self::SETUP_MERKER]);
+        } catch (\Throwable $e) {
+            error_log('Merker ' . self::SETUP_MERKER . ' nicht gesetzt: ' . $e->getMessage());
         }
     }
 
@@ -560,6 +596,9 @@ class SetupController extends BaseController {
             if ($adminGroupId) {
                 $stmt = $testPdo->prepare("INSERT IGNORE INTO user_groups (user_id, group_id) VALUES (?, ?)");
                 $stmt->execute([$newUserId, $adminGroupId]);
+                // Ab hier ist die Installation eingerichtet - auch wenn
+                // später kein Admin-Konto mehr übrig sein sollte (needsSetup()).
+                self::setupAbschliessen($testPdo);
             }
 
             if ($startSession) {

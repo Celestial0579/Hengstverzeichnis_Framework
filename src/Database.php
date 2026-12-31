@@ -57,9 +57,17 @@ class Database {
 
     /**
      * Lokale Unix-Sockets, über die verbinden() es versucht, wenn der
-     * eingestellte Server nicht antwortet.
+     * eingestellte Server nicht antwortet. Kein Pfad unter /tmp: Dort kann
+     * jeder Nutzer des Rechners einen Socket anlegen und sich als
+     * Datenbankserver ausgeben (GHSA-qc6v-rqwv-jc52).
      */
-    private const RUECKFALL_SOCKETS = ['/var/run/mysqld/mysqld.sock', '/tmp/mysql.sock'];
+    private const RUECKFALL_SOCKETS = ['/var/run/mysqld/mysqld.sock'];
+
+    /**
+     * Client-Fehler, nach denen der eingestellte Server nicht erreicht wurde:
+     * CR_CONNECTION_ERROR, CR_CONN_HOST_ERROR, CR_SERVER_GONE_ERROR.
+     */
+    private const VERBINDUNGSFEHLER = [2002, 2003, 2006];
 
     /**
      * Privater Konstruktor zur Verhinderung direkter Instanziierung (Singleton-Pattern).
@@ -191,14 +199,43 @@ class Database {
 
     /**
      * Ob ein gescheiterter Aufbau zu $host noch über die lokalen Unix-Sockets
-     * versucht wird: nur, wenn der eigene Rechner eingestellt ist
-     * (GHSA-jpw7-6m4r-v92q). Bei jedem anderen Host wechselte der Rückfall
-     * sonst still auf eine lokale Datenbank mit denselben Zugangsdaten - und
-     * an einem gescheiterten TLS-Aufbau vorbei. Ein eingestellter Socket-Pfad
-     * hat ebenfalls keinen Rückfall.
+     * versucht wird: nur bei `localhost` (GHSA-jpw7-6m4r-v92q). Bei jedem
+     * anderen Host wechselte der Rückfall sonst still auf eine lokale
+     * Datenbank mit denselben Zugangsdaten - und an einem gescheiterten
+     * TLS-Aufbau vorbei. Ein eingestellter Socket-Pfad hat ebenfalls keinen
+     * Rückfall.
+     *
+     * 127.0.0.1 und ::1 meinen ausdrücklich TCP zu genau diesem Port, etwa
+     * einem veröffentlichten Container-Port. Der Socket gehört dann zu einer
+     * anderen Datenbank desselben Rechners (GHSA-qc6v-rqwv-jc52).
      */
     public static function socketRueckfallErlaubt(string $host): bool {
-        return in_array(strtolower($host), ['localhost', '127.0.0.1', '::1', '[::1]'], true);
+        return strtolower($host) === 'localhost';
+    }
+
+    /**
+     * Ob $e heißt, dass der eingestellte Server nicht erreicht wurde. Nur
+     * dann hilft ein anderer Weg. Hat er geantwortet (1045, 1044, 1049 ...)
+     * oder ist TLS gescheitert (2026), schickte ein zweiter Versuch nur
+     * dieselben Zugangsdaten an eine weitere Datenbank
+     * (GHSA-qc6v-rqwv-jc52).
+     */
+    public static function istVerbindungsfehler(PDOException $e): bool {
+        return in_array((int)($e->errorInfo[1] ?? $e->getCode()), self::VERBINDUNGSFEHLER, true);
+    }
+
+    /**
+     * Ob über den Socket $pfad verbunden werden darf: ein echter Socket, kein
+     * symbolischer Link, und in einem Verzeichnis, in dem nicht jeder Nutzer
+     * des Rechners anlegen darf (GHSA-qc6v-rqwv-jc52).
+     */
+    public static function socketVertrauenswuerdig(string $pfad): bool {
+        clearstatcache(true, $pfad);
+        if (is_link($pfad) || !file_exists($pfad) || filetype($pfad) !== 'socket') {
+            return false;
+        }
+        $rechte = fileperms(dirname($pfad));
+        return $rechte !== false && ($rechte & 0002) === 0;
     }
 
     /**
@@ -242,11 +279,13 @@ class Database {
         try {
             $pdo = new PDO(self::buildDsn($host, $port, $db), DB_USER, DB_PASS, $optionen);
         } catch (PDOException $e) {
-            // Fallback: Versuch über Unix Sockets falls TCP zum EIGENEN
-            // Rechner fehlgeschlagen ist (siehe socketRueckfallErlaubt()).
+            // Fallback: Versuch über Unix Sockets, falls `localhost`
+            // eingestellt ist und dort niemand geantwortet hat (siehe
+            // socketRueckfallErlaubt() und istVerbindungsfehler()).
             $pdo = null;
-            foreach (self::socketRueckfallErlaubt($host) ? self::RUECKFALL_SOCKETS : [] as $sock) {
-                if (!file_exists($sock)) {
+            $rueckfall = self::socketRueckfallErlaubt($host) && self::istVerbindungsfehler($e);
+            foreach ($rueckfall ? self::RUECKFALL_SOCKETS : [] as $sock) {
+                if (!self::socketVertrauenswuerdig($sock)) {
                     continue;
                 }
                 try {
@@ -369,6 +408,10 @@ class Database {
         if (PHP_SAPI === 'cli') {
             fwrite(STDERR, $meldung . PHP_EOL);
             exit(1);
+        }
+        if (\App\Api\Problem::gilt()) {
+            \App\Api\Problem::senden(503, 'database_unavailable', 'Die Datenbank ist gerade nicht erreichbar.');
+            exit;
         }
         if (!headers_sent()) {
             http_response_code(503);

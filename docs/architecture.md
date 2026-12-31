@@ -159,10 +159,16 @@ HTTPS-/Proxy-Erkennung beim Setzen der Security-Header).
 ## Routing (`src/Router.php`)
 
 - Sehr einfaches Array von `['method', 'path', 'callback']`-Tupeln, exakter
-  String-Vergleich (kein Pattern-/Parameter-Matching wie `/horse/{id}`).
-  IDs werden stattdessen über Query-Parameter übergeben (z. B. `/horse?id=5`).
+  String-Vergleich. Einzige Ausnahme ist der Platzhalter `{id}` für eine
+  positive Zahl, den die API nutzt (`/api/v1/horses/{id}`); der Controller
+  bekommt sie als Argument. Die Seiten übergeben IDs als Query-Parameter
+  (z. B. `/horse?id=5`).
 - Alle Routen werden zentral in `public/index.php` registriert.
-- Kein Treffer → `PublicController::renderNotFound()` (404).
+- HEAD wird wie GET beantwortet. Ausgenommen sind Routen mit `head: false`
+  (Bestätigungslinks, Cron, alle Addon-Routen): Sie können schon beim Aufruf
+  etwas auslösen und antworten auf HEAD weiter mit 404.
+- Kein Treffer → `PublicController::renderNotFound()` (404), unter `/api/v1`
+  stattdessen JSON nach RFC 9457 (`App\Api\Problem`).
 - `Router::generateCsrfToken()` / `Router::verifyCsrfToken()`: zentrale
   CSRF-Token-Erzeugung/-Prüfung (siehe [security.md](security.md)).
 
@@ -194,7 +200,9 @@ und ggf. `requireAdmin()` auf, außer bei öffentlichen Controllern):
 | `UserController` | Admin-only Benutzerverwaltung (anlegen, bearbeiten, löschen, 2FA zurücksetzen) |
 | `GdprController` | Verwaltung eingegangener DSGVO-Anfragen (Status, Anonymisierung, Löschung) |
 | `TrashController` | Papierkorb: Wiederherstellen/endgültig Löschen von Soft-Deletes |
-| `ApiController` / `ApiKeyController` | JSON-API (`/api/horses`) und Selfservice-Verwaltung der API-Schlüssel (`/api-keys`) |
+| `ApiController` / `ApiHorseDetailController` / `ApiContactController` | JSON-API für Pferde und Kontakte (`/api/v1/horses…`, `/api/v1/contacts…`, älter `/api/horses…`), siehe `docs/api.md` |
+| `ApiDescriptionController` | OpenAPI-3.1-Beschreibung (`/api/openapi`) aus `src/Api/openapi.json` |
+| `ApiKeyController` | Selfservice-Verwaltung der API-Schlüssel (`/api-keys`) |
 | `GroupController` | Gruppen-/Berechtigungsmatrix, 2FA-Pflicht je Gruppe |
 | `PluginController` / `AddonStoreController` | Plugin-Verwaltung und Addon-Store unter `/admin/plugins` |
 | `ImportController` | CSV-Massenimport von Pferden |
@@ -212,6 +220,11 @@ Seit Audit N54 kommt `users.purge_unverified` (täglich,
 deren E-Mail-Adresse 9 Tage nach der Registrierung noch unbestätigt ist,
 endgültig (höchstens 500 je Lauf, Admin-Gruppenmitglieder ausgenommen) und
 gibt damit Benutzername und Adresse wieder frei.
+Dazu kommt `login_attempts.cleanup` (täglich, `App\Security\RateLimiter`):
+Sie löscht Zeilen der Zähltabelle `login_attempts`, die älter als sieben Tage
+sind. Unbekannte Anmeldekennungen stehen dort nur als HMAC mit dem `APP_KEY`.
+`audit_logs.ip_cleanup` (täglich, `App\Service\AuditLogger`) leert die
+IP-Adresse in Protokolleinträgen, die älter als 90 Tage sind.
 | `UpdateController` | Auto-Update mit Pflicht-Backup und Kanalwahl |
 
 Details zu den einzelnen Features (Merge-Tool, Pedigree-Aufbau, GDPR-Workflow
@@ -238,7 +251,8 @@ sind bewusst ausführlich gehalten.
 - Singleton-PDO-Verbindung, `ATTR_ERRMODE = EXCEPTION`, `EMULATE_PREPARES = false`
   (echte Prepared Statements).
 - Verbindungsaufbau: TCP/Unix-Socket je nach `DB_HOST`, optionaler SSL/TLS-Modus,
-  Fallback auf bekannte lokale Unix-Sockets falls TCP fehlschlägt.
+  Fallback auf `/var/run/mysqld/mysqld.sock` nur bei `DB_HOST=localhost` und
+  nur, wenn dort kein Server geantwortet hat.
 - **Kein klassisches Migrationssystem** (kein `up()`/`down()` pro Version):
   `Database::ensureSchemaUpToDate()` wird bei jedem ersten Verbindungsaufbau pro
   Request ausgeführt und legt fehlende Tabellen/Spalten idempotent per
@@ -584,6 +598,9 @@ aktivierter/vollständiger Konfiguration selbst über `App\Service\Scheduler`
     `keysFromHrefs()` dekodiert Basis-URL und PROPFIND-hrefs gleich, kürzt
     absolute hrefs auf den Pfad und gleicht segmentgenau ab (Audit N82);
     passt kein href zur Basis-URL, wirft sie, statt still `[]` zu liefern.
+    Die Basis-URL muss `https://` sein; `http://` nur zu localhost/127.0.0.1
+    oder mit `BACKUP_WEBDAV_HTTP_ERLAUBT=1` (Testumgebungen), sonst gingen
+    Basic-Auth und Dump im Klartext (`WebDavClient::transportErlaubt()`).
   - `App\Service\FtpsClient`: ein klassischer FTPS-Zugang (z. B. beim
     Hoster). Anders als die beiden anderen Ziele auf die PHP-`ftp`-Extension
     angewiesen (im mitgelieferten Dockerfile installiert), da sich das
@@ -629,7 +646,7 @@ aktivierter/vollständiger Konfiguration selbst über `App\Service\Scheduler`
      (`App\Helper\LongRunning`) - in `run()` selbst, damit Cron, „Jetzt
      sichern“, Pflicht-Backup vor Update und Addon-Deinstallation es alle
      bekommen. Verwaiste `hv-backup-sql-*`/`hv-backup-uploads-*`/
-     `hv-backup-addondaten-*`-Dateien im
+     `hv-backup-addondaten-*`/`hv-backup-enc-*`-Dateien im
      System-Temp-Verzeichnis, älter als 24 h, löschen.
   2. Sperre `backup:run` über `App\Service\DbLock` (bis 30 s warten): Es
      läuft höchstens eine Sicherung zur Zeit, denn zwei Läufe in derselben
@@ -643,6 +660,12 @@ aktivierter/vollständiger Konfiguration selbst über `App\Service\Scheduler`
      am Ziel.
   5. Rotation (auch nach `partial`), danach wirft `run()` bei `partial`
      trotzdem: Aufrufer verlassen sich auf „wirft bei jedem Fehler“.
+
+  Mit gesetztem `BACKUP_KEY` verschlüsselt `hochladen()` jede Datei vorher in
+  eine zweite Temp-Datei und löscht die unverschlüsselte (Tiefenaudit T22,
+  Schlüssel, Format und Öffnen siehe [security.md](security.md)). Dafür
+  braucht es kurz den doppelten Platz im Temp-Verzeichnis. Die Objekte
+  heißen dann `….enc` und rotieren zusammen mit den unverschlüsselten.
 
   Temp-Dateien meldet `tempFile()` bei einer Shutdown-Funktion an, die sie
   auch nach einem Fatal Error löscht. Scheitert ein Upload zu WebDAV oder

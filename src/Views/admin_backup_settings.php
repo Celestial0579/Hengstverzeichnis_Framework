@@ -32,6 +32,26 @@ $currentTarget = $settings['backup_target'] ?? \App\Service\BackupService::TARGE
         </div>
     <?php endif; ?>
 
+    <?php $schluesselFehler = \App\Service\BackupService::schluesselFehler(); ?>
+    <?php if ($schluesselFehler !== null): ?>
+        <div data-hinweis="backup-schluessel" style="background-color: var(--danger-soft-bg); color: var(--danger-fg); padding: 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+            <strong>Es wird nicht gesichert:</strong> <?= htmlspecialchars($schluesselFehler) ?>
+        </div>
+    <?php elseif (!\App\Service\BackupService::istVerschluesselt()): ?>
+        <div data-hinweis="backup-schluessel" style="background-color: var(--warning-soft-bg); color: var(--warning-fg); padding: 1rem; border-radius: 4px; margin-bottom: 1.5rem;">
+            <strong>⚠ Sicherungen gehen unverschlüsselt an das Ziel.</strong>
+            Wer dort Zugriff hat, kann alle Daten lesen. Setzen Sie <code>BACKUP_KEY</code> in der
+            Umgebung (<code>.env</code>) oder <code>backup_key</code> in <code>config/db_config.php</code>:
+            ein eigener Schlüssel, erzeugt wie der <code>APP_KEY</code>. Bewahren Sie ihn zusätzlich
+            außerhalb des Servers auf, ohne ihn lässt sich keine der Sicherungen mehr öffnen.
+        </div>
+    <?php else: ?>
+        <p data-hinweis="backup-schluessel" style="color: var(--text-muted);">
+            🔒 Neue Sicherungen werden mit <code>BACKUP_KEY</code> verschlüsselt (<code>.enc</code>).
+            Öffnen: <code>php database/backup-entschluesseln.php &lt;datei&gt;</code>
+        </p>
+    <?php endif; ?>
+
     <div style="background: var(--surface-muted); padding: 1rem; border-radius: 8px; border: 1px solid #e0e0e0; margin-bottom: 1.5rem;">
         <strong>Letzter Lauf:</strong>
         <?php if ($lastRunAt === null): ?>
@@ -192,7 +212,7 @@ $currentTarget = $settings['backup_target'] ?? \App\Service\BackupService::TARGE
             <div class="form-group">
                 <label for="backup_webdav_url">WebDAV-URL (bis einschließlich Zielordner) *</label>
                 <input type="text" id="backup_webdav_url" name="backup_webdav_url" class="form-control" value="<?= htmlspecialchars($settings['backup_webdav_url'] ?? '') ?>" placeholder="https://cloud.beispiel-verband.de/remote.php/dav/files/verband/backups">
-                <small style="color: var(--text-muted);">Bei Nextcloud/ownCloud über "Einstellungen &rarr; Sicherheit &rarr; WebDAV" zu finden. Der Zielordner wird bei Bedarf automatisch angelegt.</small>
+                <small style="color: var(--text-muted);">Bei Nextcloud/ownCloud über "Einstellungen &rarr; Sicherheit &rarr; WebDAV" zu finden. Der Zielordner wird bei Bedarf automatisch angelegt. Nur <code>https://</code> - über <code>http://</code> gingen Zugangsdaten und Sicherung im Klartext (erlaubt nur für localhost).</small>
             </div>
 
             <div style="display: flex; gap: 1rem;">

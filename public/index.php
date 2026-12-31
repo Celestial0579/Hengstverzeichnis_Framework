@@ -18,7 +18,18 @@
 // läuft gerade, oder ein anderer Request rollt schon zurück. Dann und bei
 // einem unvollständigen Rückweg gibt es nur 503; der Codebaum ist in diesem
 // Moment keiner, aus dem sich eine Antwort bauen ließe.
-if (is_file(__DIR__ . '/../var/update-journal/journal.jsonl')) {
+//
+// NUR MIT IN-PLACE-UPDATE. Der Rückweg ist Code aus var/, und var/ ist im
+// Container für den Web-Prozess beschreibbar, der Codebaum nicht. Ohne
+// diese Bedingung machte jede Schreiblücke unter var/ daraus eine dauerhafte
+// Codeausführung. Mit UPDATE_IN_PLACE=0 (Image) entsteht nie ein Journal,
+// der Haken entfällt dort. Dieselbe Auswertung wie in config/config.php,
+// die hier noch nicht geladen ist.
+$hvUpdateInPlace = getenv('UPDATE_IN_PLACE');
+if (
+    ($hvUpdateInPlace === false || in_array(strtolower((string)$hvUpdateInPlace), ['1', 'true', 'yes', 'on'], true))
+    && is_file(__DIR__ . '/../var/update-journal/journal.jsonl')
+) {
     (static function (): void {
         $rueckweg = __DIR__ . '/../var/update-journal/rueckweg.php';
         if (!is_file($rueckweg)) {
@@ -29,6 +40,14 @@ if (is_file(__DIR__ . '/../var/update-journal/journal.jsonl')) {
             http_response_code(503);
             header('Retry-After: 30');
             header('Cache-Control: no-store');
+            // Wie App\Api\Problem, hier ohne Klassen: Der Codebaum ist gerade
+            // keiner, aus dem sich etwas laden ließe.
+            if (str_starts_with((string)($_SERVER['REQUEST_URI'] ?? ''), '/api/v1/')) {
+                header('Content-Type: application/problem+json; charset=utf-8');
+                echo '{"type":"about:blank","title":"Service Unavailable","status":503,'
+                    . '"detail":"Die Anwendung wird gerade aktualisiert. Bitte später erneut versuchen.","code":"maintenance"}';
+                exit;
+            }
             header('Content-Type: text/html; charset=utf-8');
             echo '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>503 - Wartungsmodus</title></head>'
                 . '<body><h1>503 - Wartungsmodus</h1><p>Die Anwendung wird gerade aktualisiert. '
@@ -37,6 +56,7 @@ if (is_file(__DIR__ . '/../var/update-journal/journal.jsonl')) {
         }
     })();
 }
+unset($hvUpdateInPlace);
 
 // Simple autoloader for our App namespace (vor config.php registriert, da diese
 // bereits App\Security\ClientIp für die Reverse-Proxy-Erkennung benötigt)
@@ -148,6 +168,8 @@ foreach ([
     \App\Service\UpdateService::class,
     \App\Service\DormantAccountService::class,
     \App\Service\EmailVerification::class,
+    \App\Security\RateLimiter::class,
+    \App\Service\AuditLogger::class,
 ] as $cronDienst) {
     try {
         $cronDienst::registerScheduledTask();
@@ -163,8 +185,14 @@ $router = new Router();
 $router->get('/setup', [App\Controllers\SetupController::class, 'showSetup']);
 $router->post('/setup', [App\Controllers\SetupController::class, 'processSetup']);
 
-// Auto-redirect to /setup if no admin account exists ($parsedPath steht oben)
+// Auto-redirect to /setup, solange die Instanz nicht eingerichtet ist
+// ($parsedPath steht oben). Nach der Einrichtung bleibt /setup zu, auch wenn
+// kein Admin-Konto mehr da ist (Merker, siehe SetupController::needsSetup()).
 if ($parsedPath !== '/setup' && SetupController::needsSetup()) {
+    if (\App\Api\Problem::gilt()) {
+        \App\Api\Problem::senden(503, 'setup_required', 'Die Anwendung ist noch nicht eingerichtet.');
+        exit;
+    }
     header("Location: /setup");
     exit;
 }
@@ -211,6 +239,24 @@ $router->get('/api/horses/show', [App\Controllers\ApiController::class, 'show'])
 // Ohne ?metric= liefert der Endpunkt den Katalog der verfügbaren Reihen.
 $router->get('/api/stats', [App\Controllers\StatsApiController::class, 'index']);
 
+// OpenAPI-3.1-Beschreibung aller /api-Adressen, ohne Schlüssel abrufbar.
+// Jede neue /api-Route gehört auch in src/Api/openapi.json - das erzwingt
+// tests/Unit/Api/OpenApiDateiTest.php.
+$router->get('/api/openapi', [App\Controllers\ApiDescriptionController::class, 'index']);
+
+// Fassung 1 der API (siehe docs/api.md). Diese Adressen und ihre Felder
+// bleiben, wie sie sind: Neues darf dazukommen, eine Änderung, die Programme
+// stört, bekommt /api/v2. Die drei Adressen ohne Version oben bleiben für
+// bestehende Anbindungen unverändert.
+$router->get('/api/v1/horses', [App\Controllers\ApiController::class, 'listV1']);
+$router->get('/api/v1/horses/filters', [App\Controllers\ApiController::class, 'filtersV1']);
+$router->get('/api/v1/horses/{id}', [App\Controllers\ApiController::class, 'showV1']);
+$router->get('/api/v1/horses/{id}/pedigree', [App\Controllers\ApiHorseDetailController::class, 'pedigree']);
+$router->get('/api/v1/horses/{id}/media', [App\Controllers\ApiHorseDetailController::class, 'media']);
+$router->get('/api/v1/contacts', [App\Controllers\ApiContactController::class, 'index']);
+$router->get('/api/v1/contacts/{id}', [App\Controllers\ApiContactController::class, 'show']);
+$router->get('/api/v1/stats', [App\Controllers\StatsApiController::class, 'indexV1']);
+
 // Selfservice-Verwaltung eigener API-Schlüssel (nur für angemeldete Benutzer)
 $router->get('/api-keys', [App\Controllers\ApiKeyController::class, 'index']);
 $router->post('/api-keys/create', [App\Controllers\ApiKeyController::class, 'create']);
@@ -225,15 +271,17 @@ $router->post('/dsgvo', [App\Controllers\PublicController::class, 'dsgvoSubmit']
 // Authentication Routes
 $router->get('/login', [App\Controllers\AuthController::class, 'loginForm']);
 $router->post('/login', [App\Controllers\AuthController::class, 'loginSubmit']);
+// Entsperrlink der kontoweiten Anmeldebremse (Audit T23)
+$router->get('/login/entsperren', [App\Controllers\AuthController::class, 'loginEntsperren'], head: false);
 $router->post('/logout', [App\Controllers\AuthController::class, 'logout']);
 // EntraID-SSO (#42, nur aktiv wenn ENTRA_* konfiguriert ist)
 $router->get('/auth/entra', [App\Controllers\EntraSsoController::class, 'redirect']);
-$router->get('/auth/entra/callback', [App\Controllers\EntraSsoController::class, 'callback']);
+$router->get('/auth/entra/callback', [App\Controllers\EntraSsoController::class, 'callback'], head: false);
 
 // Selfservice-Registrierung (#83, nur aktiv wenn Systemeinstellung gesetzt)
 $router->get('/register', [App\Controllers\RegistrationController::class, 'showForm']);
 $router->post('/register', [App\Controllers\RegistrationController::class, 'submit']);
-$router->get('/verify-email', [App\Controllers\RegistrationController::class, 'verify']);
+$router->get('/verify-email', [App\Controllers\RegistrationController::class, 'verify'], head: false);
 
 $router->get('/forgot-password', [App\Controllers\AuthController::class, 'forgotPassword']);
 $router->post('/forgot-password', [App\Controllers\AuthController::class, 'sendResetLink']);
@@ -333,7 +381,7 @@ $router->post('/profil/2fa/email/aus', [App\Controllers\ProfileController::class
 $router->post('/profil/email', [App\Controllers\ProfileController::class, 'requestEmailChange']);
 // Ohne Anmeldung: Der Link geht an die NEUE Adresse, deren Empfaenger nicht
 // zwingend angemeldet ist. Der Besitz des Tokens ist der Nachweis.
-$router->get('/profil/email/bestaetigen', [App\Controllers\ProfileController::class, 'confirmNewEmail']);
+$router->get('/profil/email/bestaetigen', [App\Controllers\ProfileController::class, 'confirmNewEmail'], head: false);
 $router->post('/profil/email/abbrechen', [App\Controllers\ProfileController::class, 'cancelEmailChange']);
 
 // Admin Kontaktverwaltung (#336): eine Verwaltung für Personen UND
@@ -445,7 +493,7 @@ $router->post('/admin/cron/run-now', [App\Controllers\AdminController::class, 'r
 // Öffentlicher, durch ein Secret geschützter Cron-Auslöse-Endpunkt (#67) - siehe
 // App\Controllers\CronController und App\Service\Scheduler. Bewusst ohne
 // Admin-Login erreichbar, da System-Cron keine Session mitbringen kann.
-$router->get('/cron/run', [App\Controllers\CronController::class, 'run']);
+$router->get('/cron/run', [App\Controllers\CronController::class, 'run'], head: false);
 $router->post('/cron/run', [App\Controllers\CronController::class, 'run']);
 
 // Admin Backup-Verwaltung (#59)
@@ -478,7 +526,8 @@ foreach ($pluginManager->getPluginRoutes() as $pluginRoute) {
     if ($pluginRoute['method'] === 'POST') {
         $router->post($pluginRoute['path'], $pluginRoute['callback']);
     } else {
-        $router->get($pluginRoute['path'], $pluginRoute['callback']);
+        // Ob ein Addon beim Aufruf etwas auslöst, weiß der Kern nicht.
+        $router->get($pluginRoute['path'], $pluginRoute['callback'], head: false);
     }
 }
 

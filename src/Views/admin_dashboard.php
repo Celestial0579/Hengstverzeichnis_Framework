@@ -29,7 +29,7 @@ $ownGroupLabel = $isAdmin ? 'Administrator' : ($ownGroupNames ? implode(', ', $o
 
 $tileStyle = 'display: flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.9rem; font-size: 1rem;';
 ?>
-<div style="display: flex; flex-direction: column; gap: 1.5rem; max-width: 900px; margin: 0 auto;">
+<div style="display: flex; flex-direction: column; gap: 1.5rem;">
 
     <div class="card" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
         <div>

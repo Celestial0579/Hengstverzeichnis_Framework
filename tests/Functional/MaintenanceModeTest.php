@@ -54,6 +54,12 @@ class MaintenanceModeTest extends FunctionalTestCase {
         $this->assertSame(503, $client->get('/login')->statusCode);
         $this->assertSame(503, $client->get('/admin')->statusCode);
 
+        // Programme bekommen unter /api/v1 JSON statt der Seite.
+        $api = $client->get('/api/v1/horses');
+        $this->assertSame([503, 'application/problem+json; charset=utf-8'], [$api->statusCode, $api->header('Content-Type')]);
+        $this->assertSame($retryAfter, $api->header('Retry-After'));
+        $this->assertSame('maintenance', json_decode($api->body, true)['code']);
+
         // Nach disable() antwortet die App sofort wieder normal.
         Maintenance::disable();
         $this->assertNotSame(503, $this->newClient()->get('/')->statusCode);

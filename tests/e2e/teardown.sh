@@ -8,9 +8,6 @@ E2E_DIR="$REPO_ROOT/tests/e2e"
 [[ -f "$E2E_DIR/.e2e-state" ]] && source "$E2E_DIR/.e2e-state"
 NS="${NS:-${TESTLAUF_NS:-hv-e2e}}"
 export E2E_NET="${E2E_NET:-${NS}-net}"
-# Gegenüber dem docker-Wrapper als Eigentümer der ${NS}-* Container ausweisen,
-# sonst kann der abbau die EIGENEN Container nicht entfernen (lehren.json).
-[[ -n "${NS:-}" && -z "${ARBEIT_ID:-}" ]] && export ARBEIT_ID="$NS"
 
 docker rm -f "${NS}-parcours" >/dev/null 2>&1 || true
 # env -u wie in spinup.sh: geerbte DB_*-Variablen (nächtlicher Läufer) sollen
@@ -22,6 +19,16 @@ docker compose -p "${NS}-helpers" \
   -f "$E2E_DIR/helpers/docker-compose.yml" down -v >/dev/null 2>&1 || true
 docker network rm "$E2E_NET" >/dev/null 2>&1 || true
 
-rm -f "$REPO_ROOT/.env" 2>/dev/null || true
+# Nur die eigene .env löschen (Markerzeile aus spinup.sh, ältere Aufbauten am
+# SITE_NAME des Nachtlaufs) - eine fremde gehört einer echten Instanz.
+E2E_ENV_MARKER="# hv-e2e-wegwerf-env (tests/e2e/spinup.sh) - teardown.sh loescht diese Datei"
+if [[ -f "$REPO_ROOT/.env" ]]; then
+  if [[ "$(head -n 1 "$REPO_ROOT/.env")" == "$E2E_ENV_MARKER" ]] \
+     || grep -qxF "SITE_NAME=E2E Nachtlauf" "$REPO_ROOT/.env"; then
+    rm -f "$REPO_ROOT/.env" 2>/dev/null || true
+  else
+    echo "[e2e-abbau] $REPO_ROOT/.env stammt nicht vom E2E-Aufbau - bleibt liegen." >&2
+  fi
+fi
 rm -rf "$E2E_DIR/helpers/certs" "$E2E_DIR/artefakte" "$E2E_DIR/.e2e-state" 2>/dev/null || true
 echo "[e2e-abbau] abgeräumt."

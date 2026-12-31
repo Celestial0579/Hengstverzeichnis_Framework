@@ -51,12 +51,20 @@ class PedigreeBuilder {
      *   ZWINGEND für jede öffentliche Ausgabe/Berechnung (Katalog, Detailseite,
      *   API, Inzuchtkoeffizient etc.), damit aus unveröffentlichten Daten nichts
      *   hergeleitet werden kann. Der Backend-Standard (false) liefert den vollen Baum.
+     * @param bool $nameUnpublished Nur zusammen mit $publishedOnly wirksam: Ein
+     *   verknüpfter, unveröffentlichter Vorfahre erscheint als Platzhalter mit
+     *   Name und Lebensnummer (`id` = null, kein Link, kein Jahrgang, keine
+     *   Farbe), und der Ast läuft hinter ihm weiter. NUR für die Anzeige des
+     *   Stammbaums und nur, wenn der Betreiber es eingeschaltet hat
+     *   (`pedigree_name_unpublished`). Addons und Berechnungen bekommen den Baum
+     *   ohne diese Option. Das Pferd selbst (Wurzel) und gelöschte Pferde
+     *   bleiben in jedem Fall verborgen.
      * @return array|null Verschachtelte Knotenstruktur mit `id`, `name`, `ueln`,
      *   `birth_year`, `color`, `depth`, `is_placeholder`, `sire`, `dam` - oder
      *   `null`, wenn `$horseId` leer ist oder kein passendes Pferd existiert.
      */
-    public static function build(?int $horseId, int $maxDepth = 4, bool $publishedOnly = false): ?array {
-        return self::buildRecursive($horseId, 1, $maxDepth, $publishedOnly, []);
+    public static function build(?int $horseId, int $maxDepth = 4, bool $publishedOnly = false, bool $nameUnpublished = false): ?array {
+        return self::buildRecursive($horseId, 1, $maxDepth, $publishedOnly, [], $publishedOnly && $nameUnpublished);
     }
 
     /**
@@ -86,7 +94,7 @@ class PedigreeBuilder {
     /**
      * @param array<int, true> $visited Pferde-IDs des aktuellen Rekursionspfades (Zyklen-Schutz, #131)
      */
-    private static function buildRecursive(?int $horseId, int $currentDepth, int $maxDepth, bool $publishedOnly, array $visited): ?array {
+    private static function buildRecursive(?int $horseId, int $currentDepth, int $maxDepth, bool $publishedOnly, array $visited, bool $nameUnpublished = false): ?array {
         if (!$horseId || $currentDepth > $maxDepth) {
             return null;
         }
@@ -101,6 +109,14 @@ class PedigreeBuilder {
         $db = Database::getInstance();
         $horse = self::fetchHorseRow($db, (int)$horseId, $publishedOnly);
 
+        // Unveröffentlichter Vorfahre mit eingeschalteter Option: nur Name und
+        // Lebensnummer übernehmen. Die Wurzel (Tiefe 1) bleibt ausgenommen.
+        $nurName = false;
+        if (!$horse && $nameUnpublished && $currentDepth > 1) {
+            $horse = self::fetchHorseRow($db, (int)$horseId, false);
+            $nurName = $horse !== null;
+        }
+
         if (!$horse) {
             return null;
         }
@@ -109,13 +125,13 @@ class PedigreeBuilder {
 
         // Sire resolution (FK or UELN/Foreign UELN/Name lookup fallback)
         if ($horse['sire_id']) {
-            $horse['sire'] = self::buildRecursive((int)$horse['sire_id'], $currentDepth + 1, $maxDepth, $publishedOnly, $visited);
+            $horse['sire'] = self::buildRecursive((int)$horse['sire_id'], $currentDepth + 1, $maxDepth, $publishedOnly, $visited, $nameUnpublished);
         } else if ((!empty($horse['sire_name']) || !empty($horse['sire_ueln'])) && $currentDepth < $maxDepth) {
             // $currentDepth < $maxDepth: Auf der letzten Generation wäre jeder
             // Lookup verschwendet, weil das Ergebnis ohnehin verworfen würde (#119).
             $parentSireId = self::findParentByUelnOrName($db, $horse['sire_ueln'], $horse['sire_name'], $publishedOnly);
             if ($parentSireId && !isset($visited[$parentSireId])) {
-                $horse['sire'] = self::buildRecursive($parentSireId, $currentDepth + 1, $maxDepth, $publishedOnly, $visited);
+                $horse['sire'] = self::buildRecursive($parentSireId, $currentDepth + 1, $maxDepth, $publishedOnly, $visited, $nameUnpublished);
             } else {
                 $horse['sire'] = [
                     'id' => null,
@@ -133,11 +149,11 @@ class PedigreeBuilder {
 
         // Dam resolution (FK or UELN/Foreign UELN/Name lookup fallback)
         if ($horse['dam_id']) {
-            $horse['dam'] = self::buildRecursive((int)$horse['dam_id'], $currentDepth + 1, $maxDepth, $publishedOnly, $visited);
+            $horse['dam'] = self::buildRecursive((int)$horse['dam_id'], $currentDepth + 1, $maxDepth, $publishedOnly, $visited, $nameUnpublished);
         } else if ((!empty($horse['dam_name']) || !empty($horse['dam_ueln'])) && $currentDepth < $maxDepth) {
             $parentDamId = self::findParentByUelnOrName($db, $horse['dam_ueln'], $horse['dam_name'], $publishedOnly);
             if ($parentDamId && !isset($visited[$parentDamId])) {
-                $horse['dam'] = self::buildRecursive($parentDamId, $currentDepth + 1, $maxDepth, $publishedOnly, $visited);
+                $horse['dam'] = self::buildRecursive($parentDamId, $currentDepth + 1, $maxDepth, $publishedOnly, $visited, $nameUnpublished);
             } else {
                 $horse['dam'] = [
                     'id' => null,
@@ -151,6 +167,18 @@ class PedigreeBuilder {
             }
         } else {
             $horse['dam'] = null;
+        }
+
+        if ($nurName) {
+            return [
+                'id' => null,
+                'name' => $horse['name'],
+                'ueln' => $horse['ueln'],
+                'depth' => $currentDepth,
+                'is_placeholder' => true,
+                'sire' => $horse['sire'],
+                'dam' => $horse['dam'],
+            ];
         }
 
         return $horse;

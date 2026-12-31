@@ -5,6 +5,7 @@ namespace App\Service;
 
 use App\Database;
 use App\Helper\LongRunning;
+use App\Security\BackupKrypto;
 use App\Security\Crypto;
 
 /**
@@ -43,6 +44,12 @@ use App\Security\Crypto;
  * Datenlöschung übergibt der PluginManager die zu löschenden Verzeichnisse
  * an run(); ist die Uploads-Option aus, landen sie in einem eigenen Objekt
  * `addondaten-…` mit eigener Rotation.
+ *
+ * Verschlüsselung (Audit T22): Ist BACKUP_KEY gesetzt, geht jedes Objekt nur
+ * verschlüsselt hinaus und heißt `….enc` (App\Security\BackupKrypto). Ohne
+ * BACKUP_KEY bleibt alles wie bisher, der Adminbereich warnt dann. Ein
+ * gesetzter, aber unbrauchbarer Schlüssel ist ein Fehler und kein Rückfall
+ * auf Klartext.
  */
 final class BackupService {
 
@@ -196,6 +203,10 @@ final class BackupService {
         // wird als Status erfasst, sonst zeigte /admin/backups weiter den
         // letzten Erfolg (Audit N65).
         try {
+            $schluesselFehler = self::schluesselFehler();
+            if ($schluesselFehler !== null) {
+                throw new \RuntimeException($schluesselFehler);
+            }
             $client = self::buildClient($settings);
             $dumpFile = self::tempFile('hv-backup-sql-');
             try {
@@ -322,8 +333,26 @@ final class BackupService {
      * S3-PUT ist atomar, dort entfällt der Schritt. Scheitert auch das
      * Aufräumen, steht es im Audit-Log - das Fragment liegt dann am Ziel,
      * und nur dort fällt es sonst erst beim Zurückspielen auf.
+     *
+     * Mit BACKUP_KEY geht statt $file eine verschlüsselte Kopie hinaus. Die
+     * Klartextdatei ist dann vor dem Hochladen schon gelöscht.
      */
     private static function hochladen(BackupTarget $client, string $key, string $file, string $contentType, bool $exklusiv): void {
+        $verschluesselt = null;
+        if (self::schluessel() !== '') {
+            $verschluesselt = self::tempFile('hv-backup-enc-');
+            try {
+                BackupKrypto::verschluesseln($file, $verschluesselt, self::schluessel());
+            } catch (\Throwable $e) {
+                self::tempDateiEntfernen($verschluesselt);
+                throw $e;
+            }
+            self::tempDateiEntfernen($file);
+            $file = $verschluesselt;
+            $key .= BackupKrypto::ENDUNG;
+            $contentType = 'application/octet-stream';
+        }
+
         try {
             $client->putObjectFromFile($key, $file, $contentType);
         } catch (\Throwable $e) {
@@ -340,7 +369,36 @@ final class BackupService {
                 }
             }
             throw $e;
+        } finally {
+            if ($verschluesselt !== null) {
+                self::tempDateiEntfernen($verschluesselt);
+            }
         }
+    }
+
+    /** Der Schlüssel der externen Sicherungen, '' = nicht gesetzt. */
+    private static function schluessel(): string {
+        return self::$schluesselOverride ?? (defined('BACKUP_KEY') ? (string)constant('BACKUP_KEY') : '');
+    }
+
+    /** Verlassen Sicherungen den Server verschlüsselt? Für die Warnung im Adminbereich. */
+    public static function istVerschluesselt(): bool {
+        return self::schluessel() !== '';
+    }
+
+    /** Warum ein gesetzter BACKUP_KEY nicht taugt, sonst null. */
+    public static function schluesselFehler(): ?string {
+        $schluessel = self::schluessel();
+        return $schluessel === ''
+            ? null
+            : BackupKrypto::schluesselFehler($schluessel, defined('APP_KEY') ? (string)constant('APP_KEY') : '');
+    }
+
+    private static ?string $schluesselOverride = null;
+
+    /** Nur für Tests: BACKUP_KEY ersetzen, `null` stellt den Normalzustand her. */
+    public static function overrideSchluesselForTests(?string $schluessel): void {
+        self::$schluesselOverride = $schluessel;
     }
 
     /**
@@ -679,7 +737,8 @@ final class BackupService {
             $name = basename($path);
             if (!str_starts_with($name, 'hv-backup-sql-')
                 && !str_starts_with($name, 'hv-backup-uploads-')
-                && !str_starts_with($name, 'hv-backup-addondaten-')) {
+                && !str_starts_with($name, 'hv-backup-addondaten-')
+                && !str_starts_with($name, 'hv-backup-enc-')) {
                 continue;
             }
             $mtime = @filemtime($path);

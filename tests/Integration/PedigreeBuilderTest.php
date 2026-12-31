@@ -188,6 +188,46 @@ class PedigreeBuilderTest extends TestCase {
         $this->assertSame('Unveröff-Vater', $full['sire']['name']);
     }
 
+    /** Option pedigree_name_unpublished: Name und Lebensnummer, sonst nichts, und der Ast läuft weiter. */
+    public function testUnveroeffentlichterVorfahreWirdNurMitNamenGenannt(): void {
+        $opaId = $this->insertHorse(['name' => 'Offener Opa', 'is_published' => 1]);
+        $omaId = $this->insertHorse(['name' => 'Interne Oma', 'is_published' => 0]);
+        $vaterId = $this->insertHorse(['name' => 'Interner Vater', 'ueln' => 'DE000INTERN01', 'is_published' => 0,
+            'sire_id' => $opaId, 'dam_id' => $omaId]);
+        self::$db->prepare("UPDATE horses SET color = 'Rotfalbe', birth_year = 1999 WHERE id = ?")->execute([$vaterId]);
+        $fohlenId = $this->insertHorse(['name' => 'Offenes Fohlen', 'is_published' => 1, 'sire_id' => $vaterId]);
+
+        $baum = PedigreeBuilder::build($fohlenId, 3, true, true);
+        $vater = $baum['sire'];
+        $this->assertSame(['id', 'name', 'ueln', 'depth', 'is_placeholder', 'sire', 'dam'], array_keys($vater),
+            'Kein weiteres Feld des unveröffentlichten Pferdes darf im Baum stehen');
+        $this->assertNull($vater['id']);
+        $this->assertSame('Interner Vater', $vater['name']);
+        $this->assertSame('DE000INTERN01', $vater['ueln']);
+        $this->assertSame($opaId, (int)$vater['sire']['id'], 'Hinter dem internen Pferd läuft der Ast weiter');
+        $this->assertNull($vater['dam']['id']);
+        $this->assertSame('Interne Oma', $vater['dam']['name']);
+
+        // Ohne die Option endet der Ast wie bisher, auch nach dem Aufruf mit Option (gemeinsamer Cache).
+        $this->assertNull(PedigreeBuilder::build($fohlenId, 3, true)['sire']);
+    }
+
+    public function testNamensoptionZeigtWederWurzelNochGeloeschtePferde(): void {
+        $internId = $this->insertHorse(['name' => 'Interne Wurzel', 'is_published' => 0]);
+        $this->assertNull(PedigreeBuilder::build($internId, 3, true, true), 'Ein unveröffentlichtes Pferd selbst bleibt verborgen');
+
+        $weg = $this->insertHorse(['name' => 'Gelöschter Vater', 'is_published' => 0]);
+        self::$db->prepare('UPDATE horses SET deleted_at = NOW() WHERE id = ?')->execute([$weg]);
+        $fohlenId = $this->insertHorse(['name' => 'Fohlen', 'is_published' => 1, 'sire_id' => $weg]);
+        $this->assertNull(PedigreeBuilder::build($fohlenId, 3, true, true)['sire']);
+    }
+
+    public function testNamensoptionAendertDenVollenBaumNicht(): void {
+        $vaterId = $this->insertHorse(['name' => 'Interner Vater 2', 'is_published' => 0]);
+        $fohlenId = $this->insertHorse(['name' => 'Fohlen 2', 'is_published' => 1, 'sire_id' => $vaterId]);
+        $this->assertSame($vaterId, (int)PedigreeBuilder::build($fohlenId, 3, false, true)['sire']['id']);
+    }
+
     public function testPublishedOnlyUnlinkedUnpublishedAncestorUsesFreetextPlaceholder(): void {
         // Ein per UELN grundsätzlich auffindbarer, aber unveröffentlichter Vater darf
         // im publishedOnly-Modus NICHT über seinen DB-Datensatz aufgelöst werden -

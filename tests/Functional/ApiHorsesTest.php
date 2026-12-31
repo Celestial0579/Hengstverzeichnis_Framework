@@ -26,6 +26,12 @@ class ApiHorsesTest extends FunctionalTestCase {
 
     use ApiKeyHelper;
 
+    /** Obergrenze je Benutzer ist 5 - liegengebliebene Schlüssel träfen die nächsten Testklassen. */
+    protected function tearDown(): void {
+        \App\Database::getInstance()->exec("DELETE FROM api_keys WHERE label LIKE 'ApiHorses%'");
+        parent::tearDown();
+    }
+
     public function testListAndFilterAndShowByUeln(): void {
         $admin = $this->authenticatedClient();
 

@@ -8,8 +8,11 @@
  * @var array{page:int, totalPages:int, query:string}|null $catalogPagination
  *   Seiten-Navigation der SQL-Pagination (#125) - wird mit ins Karten-Grid
  *   gerendert, damit auch der AJAX-Pfad sie automatisch aktualisiert.
+ * @var bool $profilImRahmen Einbettung mit Option embed_horse_detail: Das Profil
+ *   öffnet im Rahmen statt auf oberster Ebene.
  */
 $cardSections = $cardSections ?? [];
+$profilImRahmen = $profilImRahmen ?? false;
 $catalogPagination = $catalogPagination ?? null;
 ?>
 <?php if (empty($horses)): ?>
@@ -76,7 +79,7 @@ $catalogPagination = $catalogPagination ?? null;
                         <?= $extraSection ?>
                     <?php endforeach; ?>
                 </div>
-                <a href="/horse?id=<?= $horse['id'] ?>" class="btn btn-secondary" style="display: block; text-align: center; margin-top: 0.5rem;"><?= htmlspecialchars(App\I18n\Translator::t('catalog.view_profile')) ?></a>
+                <a href="/horse?id=<?= $horse['id'] ?><?= $profilImRahmen ? '&amp;embed=1" target="_self' : '' ?>" class="btn btn-secondary" style="display: block; text-align: center; margin-top: 0.5rem;"><?= htmlspecialchars(App\I18n\Translator::t('catalog.view_profile')) ?></a>
             </div>
         </div>
     <?php endforeach; ?>

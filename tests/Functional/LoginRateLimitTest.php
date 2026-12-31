@@ -152,7 +152,7 @@ class LoginRateLimitTest extends FunctionalTestCase {
         $this->zaehlerMerken();
         $kennung = 'niemand-' . uniqid() . '@example.com';
         self::kontoweiteFehlversucheSetzen(
-            'kennung:' . \App\Security\LoginIdentifier::normalize($kennung),
+            self::unbekannteKennungKey($kennung),
             \App\Controllers\AuthController::KONTO_BREMSE_AB
         );
 
@@ -164,6 +164,40 @@ class LoginRateLimitTest extends FunctionalTestCase {
             $antwort->body
         );
         $this->assertStringContainsString('name="captcha"', $antwort->body);
+    }
+
+    /**
+     * Schlüssel, unter dem der Testserver eine unbekannte Kennung zählt. Der
+     * Server nimmt den APP_KEY aus seiner Umgebung, nicht die Konstante
+     * dieses Prozesses (tests/bootstrap.php).
+     */
+    private static function unbekannteKennungKey(string $kennung): string {
+        return \App\Controllers\AuthController::unbekannteKennungKey($kennung, (string)getenv('APP_KEY'));
+    }
+
+    /**
+     * Eine unbekannte Kennung steht nie im Klartext in login_attempts - auch
+     * nicht, wenn jemand sein Passwort ins Namensfeld tippt. Gezählt wird
+     * unter einem Abdruck, und der Zähler greift trotzdem.
+     */
+    public function testUnbekannteKennungStehtNichtImKlartextInDerTabelle(): void {
+        $this->authenticatedClient();
+        $this->zaehlerMerken();
+        $kennung = 'Vertippt-Passwort-' . uniqid();
+
+        $antwort = $this->anmelden($this->newClient(), $kennung, 'egal-was');
+        $this->assertStringContainsString('Ungültige Zugangsdaten.', $antwort->body);
+
+        $stmt = \App\Database::getInstance()->prepare(
+            "SELECT COUNT(*) FROM login_attempts WHERE id > ? AND identifier LIKE ?"
+        );
+        $stmt->execute([$this->zaehlerStand, '%' . strtolower($kennung) . '%']);
+        $this->assertSame(0, (int)$stmt->fetchColumn(), 'Die Kennung darf nicht im Klartext gespeichert sein.');
+
+        $key = self::unbekannteKennungKey($kennung);
+        $this->assertMatchesRegularExpression('/^kennung:[0-9a-f]{64}$/', $key);
+        $this->assertSame(1, self::zeilen($key . '|127.0.0.1', 'login'));
+        $this->assertSame(1, self::zeilen($key, \App\Controllers\AuthController::KONTO_BREMSE_TYP));
     }
 
     /**

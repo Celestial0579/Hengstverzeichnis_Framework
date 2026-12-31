@@ -15,7 +15,7 @@ RUN composer install --no-dev --optimize-autoloader --classmap-authoritative \
 # Base-Image per Digest festgenagelt (Supply-Chain-Härtung, OpenSSF Scorecard
 # "Pinned-Dependencies"). Der Tag bleibt lesbar dran; Dependabot (docker) hält
 # den Digest aktuell, Diun meldet neue Tags weiterhin.
-FROM php:8.5-apache@sha256:08af36df144462d84c7f16190557eec06cb9f656882685610b712a15eec54d46
+FROM php:8.5-apache@sha256:482f5e761acf3dae9115046094165205ec33f6492de9d0f1fc714a634f2b2d5e
 
 # ftp: für App\Service\FtpsClient (#93, FTPS als Backup-Ziel) - das
 # FTP-Protokoll selbst lässt sich anders als S3/WebDAV nicht über PHP-Streams
@@ -131,7 +131,10 @@ ENV HV_CONTAINER=1
 #                   Sicherungs-Dumps). Gehörte bisher root - der
 #                   Wartungsmodus griff im Container nie, die Datenmigration
 #                   scheiterte. Kein RCE-Verstärker: var/ liegt außerhalb des
-#                   Docroots, und aus var/ wird kein Code geladen.
+#                   Docroots, und mit UPDATE_IN_PLACE=0 lädt die Anwendung
+#                   keinen Code aus var/ - den Rückweg eines unterbrochenen
+#                   In-Place-Updates (var/update-journal/rueckweg.php) lädt
+#                   public/index.php nur bei eingeschaltetem In-Place-Update.
 #                   Bewusst OHNE Volume: wartung.lock soll ein Neuerstellen
 #                   des Containers nicht überleben (siehe docs/releasing.md).
 RUN mkdir -p plugins storage/horses storage/logs var \

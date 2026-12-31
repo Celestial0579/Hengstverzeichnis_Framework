@@ -274,9 +274,15 @@ nav a:hover, nav a.active {
 main {
     flex: 1;
     width: 100%;
-    max-width: 1200px;
     margin: 2rem auto;
     padding: 0 2rem;
+}
+
+/* Die Seite nutzt die ganze Fensterbreite: Listen und Tabellen brauchen den
+   Platz. Karten mit eigener Hoechstbreite (Formulare, Texte) stehen mittig. */
+main > .card {
+    margin-left: auto;
+    margin-right: auto;
 }
 
 /* Card Styles */
@@ -783,6 +789,14 @@ a:not(.btn):not(.nav-link) { color: var(--link-color); }
     min-width: max-content;
 }
 
+/* Auf dem Rechner bricht der Text in den Zellen um, bevor die Tabelle
+   waagerecht laeuft und die erste Spalte aus dem Blick schiebt. */
+@media (min-width: 1025px) {
+    .tabelle-scroll > table {
+        min-width: 100%;
+    }
+}
+
 /* Ein Raster, das sich selbst umbricht, statt eine feste Spaltenzahl zu
    erzwingen. `1fr 1fr` bedeutet auf 360px zwei Felder von je ~150px -
    in einem Formular unbedienbar. */
@@ -804,6 +818,21 @@ a:not(.btn):not(.nav-link) { color: var(--link-color); }
     flex-wrap: wrap;
     gap: 0.5rem;
     align-items: center;
+}
+
+/* Bedienleiste ueber dem Stammbaum: Knoepfe bleiben schmal und brechen als
+   Reihe um, statt auf dem Telefon je eine ganze Zeile zu fuellen. */
+.stammbaum-leiste .btn {
+    width: auto;
+    margin-bottom: 0;
+}
+
+/* Ueberschrift der Startseite. Ein langer Verbandsname ist oft EIN Wort und
+   bricht nicht um: Die Schrift schrumpft mit, notfalls wird getrennt. */
+.start-titel {
+    font-size: clamp(1.6rem, 8vw, 3rem);
+    margin-bottom: 1rem;
+    overflow-wrap: anywhere;
 }
 
 @media (max-width: 480px) {

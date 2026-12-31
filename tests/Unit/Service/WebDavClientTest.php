@@ -123,4 +123,68 @@ class WebDavClientTest extends TestCase {
     public function testLeereListeErgibtLeereListe(): void {
         $this->assertSame([], WebDavClient::keysFromHrefs([], 'https://dav.example.org/x', 'backups'));
     }
+
+    /**
+     * Über http:// gingen Basic-Auth und Dump im Klartext. Erlaubt sind
+     * https immer und http nur zur eigenen Maschine.
+     *
+     * @return array<string, array{0: string, 1: bool}>
+     */
+    public static function transportFaelle(): array {
+        return [
+            'https' => ['https://cloud.example.org/remote.php/dav/files/verband/backups', true],
+            'HTTPS gross' => ['HTTPS://cloud.example.org/backups', true],
+            'http fremd' => ['http://cloud.example.org/backups', false],
+            'http privat' => ['http://192.168.1.10:5005/backups', false],
+            'http localhost' => ['http://localhost:8080/dav', true],
+            'http 127.0.0.1' => ['http://127.0.0.1:8769/test-target', true],
+            'http 127.x' => ['http://127.1.2.3/dav', true],
+            'http ::1' => ['http://[::1]:8080/dav', true],
+            'http localhost.example' => ['http://localhost.example.org/dav', false],
+            'ohne Schema' => ['/var/backups', false],
+            'ftp' => ['ftp://cloud.example.org/backups', false],
+            'leer' => ['', false],
+        ];
+    }
+
+    #[DataProvider('transportFaelle')]
+    public function testTransportErlaubt(string $url, bool $erwartet): void {
+        $vorher = getenv(WebDavClient::KLARTEXT_ERLAUBT_ENV);
+        putenv(WebDavClient::KLARTEXT_ERLAUBT_ENV);
+        try {
+            $this->assertSame($erwartet, WebDavClient::transportErlaubt($url));
+        } finally {
+            if ($vorher !== false) {
+                putenv(WebDavClient::KLARTEXT_ERLAUBT_ENV . '=' . $vorher);
+            }
+        }
+    }
+
+    public function testKonstruktorLehntHttpZuFremdemHostAb(): void {
+        $vorher = getenv(WebDavClient::KLARTEXT_ERLAUBT_ENV);
+        putenv(WebDavClient::KLARTEXT_ERLAUBT_ENV);
+        try {
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('https://');
+            new WebDavClient('http://cloud.example.org/backups', 'verband', 'geheim');
+        } finally {
+            if ($vorher !== false) {
+                putenv(WebDavClient::KLARTEXT_ERLAUBT_ENV . '=' . $vorher);
+            }
+        }
+    }
+
+    public function testSchalterErlaubtHttpFuerTestumgebungen(): void {
+        $vorher = getenv(WebDavClient::KLARTEXT_ERLAUBT_ENV);
+        putenv(WebDavClient::KLARTEXT_ERLAUBT_ENV . '=1');
+        try {
+            $this->assertTrue(WebDavClient::transportErlaubt('http://e2e-webdav:80/'));
+            // Ein anderes Schema bleibt auch mit Schalter verboten.
+            $this->assertFalse(WebDavClient::transportErlaubt('/var/backups'));
+        } finally {
+            putenv($vorher === false
+                ? WebDavClient::KLARTEXT_ERLAUBT_ENV
+                : WebDavClient::KLARTEXT_ERLAUBT_ENV . '=' . $vorher);
+        }
+    }
 }

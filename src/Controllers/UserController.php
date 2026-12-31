@@ -6,6 +6,7 @@ namespace App\Controllers;
 use App\Database;
 use App\Helper\Paginator;
 use App\Security\KontoSicherheit;
+use App\Security\LetztesAdminKonto;
 use App\Security\LoginIdentifier;
 
 class UserController extends BaseController {
@@ -227,17 +228,71 @@ class UserController extends BaseController {
             return;
         }
 
-        if (!empty($password)) {
-            if (strlen($password) < 8) {
-                $this->render('admin_user_form', [
-                    'title' => 'Benutzer bearbeiten',
-                    'user' => ['id' => $id, 'username' => $username, 'email' => $email],
-                    'errors' => ['Das Passwort muss mindestens 8 Zeichen lang sein.'],
-                    'assignableGroups' => $assignableGroups,
-                    'userGroupIds' => $selectedGroupIds
-                ]);
+        if (!empty($password) && strlen($password) < 8) {
+            $this->formularFehler($id, $username, $email, $assignableGroups, $selectedGroupIds, 'Das Passwort muss mindestens 8 Zeichen lang sein.');
+            return;
+        }
+
+        // Ab hier alles oder nichts. Die Sperre auf die Admin-Zeilen steht am
+        // Anfang und hält bis zum Commit: Entziehen sich zwei Admins im selben
+        // Moment gegenseitig die Gruppe, wartet der zweite und wird dann
+        // abgelehnt (siehe App\Security\LetztesAdminKonto).
+        $db->beginTransaction();
+        try {
+            $fehler = LetztesAdminKonto::entzugErlaubt($db, $id, $groupIds)
+                ? $this->aenderungenSchreiben($db, $id, $fremdesKonto, $username, $email, $adresseVorher, $password, $groupIds)
+                : 'Das ist das letzte Administrator-Konto. Die Gruppe „Administrator“ kann ihm erst entzogen werden, wenn ein anderes Konto sie hat.';
+            if ($fehler !== null) {
+                $db->rollBack();
+                $this->formularFehler($id, $username, $email, $assignableGroups, $selectedGroupIds, $fehler);
                 return;
             }
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $e;
+        }
+
+        \App\Service\AuditLogger::log("Benutzer aktualisiert", "users", "Benutzer ID {$id}: {$username} ({$email})");
+
+        if (!$fremdesKonto) {
+            // Ändert der Admin das eigene Passwort, übernimmt seine gerade
+            // aktive Session den neuen Stand und bleibt angemeldet. Erst nach
+            // dem Commit - sonst trüge sie nach einem Rollback eine Version,
+            // die es nicht gibt.
+            if (!empty($password)) {
+                $stmt = $db->prepare("SELECT session_version FROM users WHERE id = ?");
+                $stmt->execute([$id]);
+                $_SESSION['session_version'] = (int)$stmt->fetchColumn();
+            }
+            // If updating self, keep the displayed username in sync
+            $_SESSION['username'] = $username;
+        }
+
+        header("Location: /admin/users?success=updated");
+        exit;
+    }
+
+    /**
+     * Die Schreibschritte von update() - läuft in dessen Transaktion.
+     *
+     * @param array<int, int> $groupIds
+     * @return string|null Fehlertext fürs Formular (der Aufrufer rollt
+     *         zurück), sonst null
+     */
+    private function aenderungenSchreiben(
+        \PDO $db,
+        int $id,
+        bool $fremdesKonto,
+        string $username,
+        string $email,
+        string $adresseVorher,
+        string $password,
+        array $groupIds
+    ): ?string {
+        if (!empty($password)) {
             $passwordHash = password_hash($password, PASSWORD_DEFAULT);
             $offenerAntrag = KontoSicherheit::offenerAdressantrag($id);
             // session_version erhöhen: Bestehende Sessions des Benutzers werden
@@ -260,8 +315,7 @@ class UserController extends BaseController {
             );
             // Leere Eingabe = keine Adresse (NULL), nicht Leerstring - siehe store().
             if (!$this->speichern($stmt, [$username, $email === '' ? null : $email, $passwordHash, $id])) {
-                $this->formularFehler($id, $username, $email, $assignableGroups, $selectedGroupIds);
-                return;
+                return self::FEHLER_VERGEBEN;
             }
 
             // Offene Mailcodes und alle API-Schlüssel des Kontos (#354,
@@ -289,19 +343,10 @@ class UserController extends BaseController {
                     "Benutzer ID {$id}: Wechsel bei nächster Anmeldung erzwungen"
                 );
             }
-
-            // Ändert der Admin das eigene Passwort, übernimmt seine gerade
-            // aktive Session den neuen Stand und bleibt angemeldet.
-            if (!$fremdesKonto) {
-                $stmt = $db->prepare("SELECT session_version FROM users WHERE id = ?");
-                $stmt->execute([$id]);
-                $_SESSION['session_version'] = (int)$stmt->fetchColumn();
-            }
         } else {
             $stmt = $db->prepare("UPDATE users SET username = ?, email = ? WHERE id = ?");
             if (!$this->speichern($stmt, [$username, $email === '' ? null : $email, $id])) {
-                $this->formularFehler($id, $username, $email, $assignableGroups, $selectedGroupIds);
-                return;
+                return self::FEHLER_VERGEBEN;
             }
         }
 
@@ -331,16 +376,7 @@ class UserController extends BaseController {
         }
 
         $this->syncUserGroups($db, $id, $groupIds);
-
-        \App\Service\AuditLogger::log("Benutzer aktualisiert", "users", "Benutzer ID {$id}: {$username} ({$email})");
-
-        // If updating self, keep the displayed username in sync
-        if (!$fremdesKonto) {
-            $_SESSION['username'] = $username;
-        }
-
-        header("Location: /admin/users?success=updated");
-        exit;
+        return null;
     }
 
     /**
@@ -403,8 +439,13 @@ class UserController extends BaseController {
             $stmt->execute([$id]);
             $deletedUsername = $stmt->fetchColumn() ?: "ID {$id}";
 
-            $stmt = $db->prepare("UPDATE users SET deleted_at = NOW() WHERE id = ?");
-            $stmt->execute([$id]);
+            // Das letzte Admin-Konto bleibt - auch wenn sich zwei Admins im
+            // selben Moment gegenseitig löschen (gesperrte Admin-Zeilen,
+            // siehe LetztesAdminKonto).
+            if (!LetztesAdminKonto::inPapierkorb($db, (int)$id)) {
+                header("Location: /admin/users?error=last_admin");
+                exit;
+            }
 
             \App\Service\AuditLogger::log("Benutzer in Papierkorb verschoben", "users", "Benutzer: {$deletedUsername} (ID: {$id})");
         }
@@ -579,15 +620,18 @@ class UserController extends BaseController {
      * @param array<int, array<string, mixed>> $assignableGroups
      * @param array<int, int> $selectedGroupIds
      */
-    private function formularFehler(int $id, string $username, string $email, array $assignableGroups, array $selectedGroupIds): void {
+    private function formularFehler(int $id, string $username, string $email, array $assignableGroups, array $selectedGroupIds, string $fehler): void {
         $this->render('admin_user_form', [
             'title' => 'Benutzer bearbeiten',
             'user' => ['id' => $id, 'username' => $username, 'email' => $email],
-            'errors' => ['E-Mail oder Benutzername bereits vergeben.'],
+            'errors' => [$fehler],
             'assignableGroups' => $assignableGroups,
             'userGroupIds' => $selectedGroupIds
         ]);
     }
+
+    /** Verletzte UNIQUE-Spalte beim Speichern, siehe speichern(). */
+    private const FEHLER_VERGEBEN = 'E-Mail oder Benutzername bereits vergeben.';
 
     /**
      * Pruefung der Adresse beim Anlegen und Aendern eines Kontos (#348).

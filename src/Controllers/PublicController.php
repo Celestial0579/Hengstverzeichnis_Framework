@@ -299,6 +299,10 @@ class PublicController extends BaseController {
             $cardSections[$horse['id']] = $this->hooks()->applyFilters('catalog.card_sections', [], $horse);
         }
 
+        // Profil-Link im Rahmen (Option embed_horse_detail): gilt nur in der
+        // Einbettung. Auch der AJAX-Pfad trägt embed=1 in der Anfrage.
+        $profilImRahmen = $this->pferdeseiteImRahmen();
+
         if ($isAjax) {
             header('Content-Type: application/json; charset=utf-8');
 
@@ -471,8 +475,22 @@ class PublicController extends BaseController {
             'kontaktfilterGesperrt' => $kontaktfilterGesperrt,
             'cardSections' => $cardSections,
             'catalogPagination' => $catalogPagination,
+            'profilImRahmen' => $profilImRahmen,
             'embed' => $embed,
         ], $embed);
+    }
+
+    /**
+     * Soll die Pferdeseite in der laufenden Anfrage im Rahmen bleiben?
+     *
+     * Zwei Bedingungen: Die Anfrage trägt embed=1, und der Betreiber hat die
+     * Option eingeschaltet (Standard: aus). Wie beim Katalog lockert das die
+     * Frame-Sperre nicht von selbst - dafür müssen Domains freigegeben sein
+     * (EMBED_ALLOWED_DOMAINS, siehe App\Security\FrameGuard).
+     */
+    private function pferdeseiteImRahmen(): bool {
+        return isset($_GET['embed']) && $_GET['embed'] !== '0'
+            && ($this->settings['embed_horse_detail'] ?? '0') === '1';
     }
 
     public function horseDetail(): void {
@@ -706,6 +724,14 @@ class PublicController extends BaseController {
         // PedigreeBuilder), damit aus unveröffentlichten Daten nichts hergeleitet wird.
         $pedigreeTree = \App\Service\PedigreeBuilder::build((int)$id, 6, true);
 
+        // Option pedigree_name_unpublished (Standard: aus): Nur die ANZEIGE nennt
+        // unveröffentlichte Vorfahren mit Name und Lebensnummer. Addons bekommen
+        // unten weiter $pedigreeTree - sonst rechnete etwa ein
+        // Inzuchtkoeffizient mit Daten, die nicht veröffentlicht sind.
+        $pedigreeAnzeige = ($this->settings['pedigree_name_unpublished'] ?? '0') === '1'
+            ? \App\Service\PedigreeBuilder::build((int)$id, 6, true, true)
+            : $pedigreeTree;
+
         // Plugin-Hook (#56): Erweiterungspunkt für einen zusätzlichen Abschnitt auf der
         // Pferde-Detailseite. Callbacks liefern bereits fertiges, selbst escapetes HTML
         // zurück (Filter-Rückgabewert wird in der View absichtlich unescaped ausgegeben,
@@ -717,19 +743,21 @@ class PublicController extends BaseController {
         // Standardtiefe genügt - für abweichende Tiefe steht ihnen unabhängig davon
         // \App\Service\PedigreeBuilder::build() direkt zur Verfügung.
         $horseMedia = \App\Service\HorseMedia::forHorse((int)$horse['id']);
+        $imRahmen = $this->pferdeseiteImRahmen();
         $pluginDetailSections = $this->hooks()->applyFilters('horse.detail_sections', [], $horse, $horsePersons, $pedigreeTree);
 
         $this->render('public_horse_detail', [
-            'title' => $horse['name'] . ' - ' . \App\I18n\Translator::t('meta.title_horse_detail_suffix'),
+            'title' => $horse['name'] . ' - ' . \App\I18n\Translator::t('meta.title_horse_detail_suffix') . ' - ' . ($this->settings['site_name'] ?? 'Hengstverzeichnis'),
             'horse' => $horse,
             'horsePersons' => $horsePersons,
             'horseRegistrations' => $horseRegistrations,
-            'pedigree' => $pedigreeTree,
+            'pedigree' => $pedigreeAnzeige,
             'horseMedia' => $horseMedia,
             // Nur laden, wo es etwas anzuklicken gibt (#339).
             'braucheGalerieSkript' => $horseMedia !== [],
-            'pluginDetailSections' => $pluginDetailSections
-        ]);
+            'pluginDetailSections' => $pluginDetailSections,
+            'embed' => $imRahmen,
+        ], $imRahmen);
     }
 
     /**
@@ -932,7 +960,7 @@ class PublicController extends BaseController {
         $pluginDetailSections = $this->hooks()->applyFilters('contact.detail_sections', [], $contact, $horsesByRole, $stationHorses);
 
         $this->render('public_contact_detail', [
-            'title' => $contact['name'] . ' - ' . \App\I18n\Translator::t('meta.title_contact_detail_suffix'),
+            'title' => $contact['name'] . ' - ' . \App\I18n\Translator::t('meta.title_contact_detail_suffix') . ' - ' . ($this->settings['site_name'] ?? 'Hengstverzeichnis'),
             'contact' => $contact,
             'horsesByRole' => $horsesByRole,
             'stationHorses' => $stationHorses,

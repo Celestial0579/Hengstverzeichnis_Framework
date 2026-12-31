@@ -3,6 +3,7 @@
 
 namespace App\Controllers;
 
+use App\Api\Problem;
 use App\Database;
 use PDO;
 
@@ -231,6 +232,17 @@ class StatsApiController extends JsonApiController {
         ]);
     }
 
+    /** GET /api/v1/stats - dieselben Zahlen; Fehler und Eingabeprüfung wie überall unter /api/v1. */
+    public function indexV1(): void {
+        $this->requireApiKey();
+        $this->requirePermission(self::PERMISSION_MODULE, self::PERMISSION_ACTION);
+        $this->checkQuery(array_fill_keys(['metric', 'interval', 'from', 'to', 'filter'], 'text'));
+        if (($_GET['interval'] ?? null) === '') {
+            unset($_GET['interval']); // leer = Standard, wie bei allen Angaben
+        }
+        $this->index();
+    }
+
     /** Katalog der Reihen - die Antwort auf "was gibt es hier eigentlich?". */
     private function respondCatalogue(): void {
         $metrics = [];
@@ -248,7 +260,7 @@ class StatsApiController extends JsonApiController {
                 'intervals' => array_keys(self::INTERVALS),
                 'max_buckets' => self::MAX_BUCKETS,
                 'default_days' => self::DEFAULT_DAYS,
-                'usage' => '/api/stats?metric=<metric>&from=JJJJ-MM-TT&to=JJJJ-MM-TT&interval=day|week|month',
+                'usage' => (Problem::gilt() ? '/api/v1/stats' : '/api/stats') . '?metric=<metric>&from=JJJJ-MM-TT&to=JJJJ-MM-TT&interval=day|week|month',
             ],
         ]);
     }

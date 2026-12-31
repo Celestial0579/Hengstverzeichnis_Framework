@@ -417,6 +417,58 @@ class UserManagementTest extends FunctionalTestCase {
         );
     }
 
+    /**
+     * Zwei Admins entziehen sich im selben Moment gegenseitig die Gruppe
+     * `admin`: Der Test nimmt sie dem handelnden Admin (noch nicht
+     * festgeschrieben), während dessen Formular sie dem zweiten nehmen will.
+     * Das Formular muss warten und dann ablehnen - und nichts davon speichern.
+     */
+    public function testGegenseitigerEntzugLaesstDasLetzteAdminKontoStehen(): void {
+        $admin = $this->authenticatedClient();
+        $db = \App\Database::getInstance();
+        $adminGruppe = (int)$db->query("SELECT id FROM `groups` WHERE slug = 'admin'")->fetchColumn();
+        $name = 'uvletzter' . uniqid();
+        $this->createUser($admin, $name, "{$name}@example.com");
+        $zweiter = $this->findUserIdByUsername($admin, $name);
+        $db->prepare('INSERT INTO user_groups (user_id, group_id) VALUES (?, ?)')->execute([$zweiter, $adminGruppe]);
+
+        $stmt = $db->prepare('SELECT user_id FROM user_groups WHERE group_id = ? AND user_id <> ?');
+        $stmt->execute([$adminGruppe, $zweiter]);
+        $uebrige = $stmt->fetchAll(\PDO::FETCH_COLUMN);
+        $felder = [
+            'csrf_token' => $this->currentCsrfToken($admin),
+            'id' => (string)$zweiter,
+            'username' => $name,
+            'email' => "{$name}-neu@example.com",
+            'password' => '',
+        ];
+
+        try {
+            $db->beginTransaction();
+            $db->prepare('DELETE FROM user_groups WHERE group_id = ? AND user_id <> ?')->execute([$adminGruppe, $zweiter]);
+            $anfrage = $admin->postNebenher('/admin/users/update', $felder);
+            $this->assertFalse($anfrage['fertig'](), 'Das Formular muss auf die Sperre warten.');
+            $db->commit();
+            $antwort = $anfrage['antwort']();
+        } finally {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $zurueck = $db->prepare('INSERT IGNORE INTO user_groups (user_id, group_id) VALUES (?, ?)');
+            foreach ($uebrige as $userId) {
+                $zurueck->execute([$userId, $adminGruppe]);
+            }
+        }
+
+        $this->assertNull($antwort->location(), 'Der Entzug darf nicht durchgehen.');
+        $this->assertStringContainsString('Das ist das letzte Administrator-Konto.', $antwort->body);
+        $stmt = $db->prepare('SELECT u.email, COUNT(ug.group_id) AS admin FROM users u LEFT JOIN user_groups ug ON ug.user_id = u.id AND ug.group_id = ? WHERE u.id = ? GROUP BY u.email');
+        $stmt->execute([$adminGruppe, $zweiter]);
+        $zeile = (array)$stmt->fetch(\PDO::FETCH_ASSOC);
+        $this->assertSame("{$name}@example.com", $zeile['email']);
+        $this->assertSame(1, (int)$zeile['admin']);
+    }
+
     public function testUserRoutesRequireAdminPrivileges(): void {
         $admin = $this->authenticatedClient();
         $unique = uniqid();

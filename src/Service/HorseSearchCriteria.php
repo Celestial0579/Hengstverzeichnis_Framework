@@ -47,7 +47,7 @@ final class HorseSearchCriteria {
     ];
 
     /** Gültige Werte des Geschlechtsfilters (#165), Whitelist gegen die ENUM. */
-    private const SEXES = ['stallion', 'mare', 'gelding'];
+    public const SEXES = ['stallion', 'mare', 'gelding'];
 
     /**
      * Gültige Werte des Statusfilters. 'active'/'inactive' filtern den
@@ -55,7 +55,7 @@ final class HorseSearchCriteria {
      * Kompatibilitäts-Mapping auf is_deceased erhalten (Bookmarks und
      * geteilte Filter-URLs).
      */
-    private const STATUSES = ['active', 'inactive', 'deceased'];
+    public const STATUSES = ['active', 'inactive', 'deceased'];
 
     /** @var array<int, HorseSearchCondition> in der Reihenfolge, in der sie gelten */
     private array $conditions = [];

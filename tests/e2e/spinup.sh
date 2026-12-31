@@ -4,7 +4,7 @@
 # Fährt die REINE Umgebung hoch: Wegwerf-Backup-Ziele (S3/WebDAV/FTPS),
 # mailpit (statt echtem Mailserver) und die App aus dem Repo-Dockerfile. Es
 # wird hier NICHTS fachlich geprüft - scheitert etwas, gilt der Lauf als
-# "nicht geprüft" (der devhost-tests-Läufer wertet einen aufbau-Fehler so).
+# "nicht geprüft" (der Läufer wertet einen aufbau-Fehler so).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -13,6 +13,21 @@ NS="${TESTLAUF_NS:-hv-e2e}"
 export E2E_NET="${NS}-net"
 export E2E_CERT_DIR="$E2E_DIR/helpers/certs"
 STATE="$E2E_DIR/.e2e-state"
+
+# Die App liest ihre Umgebung aus "$REPO_ROOT/.env" (docker-compose.yml,
+# env_file). Dieser Aufbau schreibt sie, der Abbau löscht sie. Eine .env, die
+# nicht von hier stammt, gehört einer echten Instanz - mit ihrem APP_KEY wären
+# alle verschlüsselten Werte verloren. Sie wird nie überschrieben: Erkannt
+# wird die eigene an der Markerzeile oben (ältere Aufbauten ohne Marker am
+# SITE_NAME des Nachtlaufs).
+E2E_ENV_MARKER="# hv-e2e-wegwerf-env (tests/e2e/spinup.sh) - teardown.sh loescht diese Datei"
+if [[ -e "$REPO_ROOT/.env" ]] \
+   && [[ "$(head -n 1 "$REPO_ROOT/.env")" != "$E2E_ENV_MARKER" ]] \
+   && ! grep -qxF "SITE_NAME=E2E Nachtlauf" "$REPO_ROOT/.env"; then
+  echo "[e2e-aufbau] $REPO_ROOT/.env stammt nicht vom E2E-Aufbau und wird nicht überschrieben." >&2
+  echo "[e2e-aufbau] Den Nachtlauf in einem eigenen Checkout ohne .env starten." >&2
+  exit 1
+fi
 
 echo "[e2e-aufbau] NS=$NS NET=$E2E_NET"
 
@@ -49,7 +64,9 @@ DBPW="e2e-db-$(openssl rand -hex 6)"
 ROOTPW="e2e-root-$(openssl rand -hex 6)"
 APPKEY="$(openssl rand -hex 32)"
 ADMINPW="E2eAdmin-$(openssl rand -hex 6)"
-cat > "$REPO_ROOT/.env" <<EOF
+# Nur für den eigenen Benutzer lesbar: Passwörter und APP_KEY.
+( umask 077; cat > "$REPO_ROOT/.env" ) <<EOF
+$E2E_ENV_MARKER
 DB_HOST=db
 DB_PORT=3306
 DB_NAME=hengstverzeichnis
@@ -62,13 +79,15 @@ SITE_NAME=E2E Nachtlauf
 ADMIN_USERNAME=e2eadmin
 ADMIN_EMAIL=e2e-admin@example.com
 ADMIN_PASSWORD=$ADMINPW
+# Das Wegwerf-WebDAV-Ziel (e2e-webdav) spricht nur http im e2e-Netz.
+BACKUP_WEBDAV_HTTP_ERLAUBT=1
 EOF
 
 # 6. App bauen + starten (Override: e2e-Netz + Loopback-Port)
 #
 # Abgeschirmt gegen geerbte DB_*-Variablen: docker compose gibt der
 # Prozessumgebung Vorrang vor der soeben geschriebenen .env. Der nächtliche
-# devhost-tests-Läufer exportiert für die PHP-Suiten DB_HOST/DB_PORT/DB_PASS
+# Testläufer exportiert für die PHP-Suiten DB_HOST/DB_PORT/DB_PASS
 # und DB_USER=root — geerbt würde daraus MARIADB_USER=root, dessen
 # CREATE USER 'root'@'%' die DB-Initialisierung mit ERROR 1396 abbrechen
 # lässt (Issue #244). Maßgeblich soll allein die .env sein.

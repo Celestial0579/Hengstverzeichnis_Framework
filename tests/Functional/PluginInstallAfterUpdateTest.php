@@ -161,6 +161,16 @@ class Plugin {
     }
 }
 PHP);
+
+        // OPcache nimmt Dateien erst auf, wenn sie älter als zwei Sekunden sind
+        // (opcache.file_update_protection). Die alte Version zurückdatieren,
+        // damit sie wie auf einer echten Installation schon übersetzt vorliegt:
+        // Sonst hinge vom Tempo des Rechners ab, ob der Test etwas prüft.
+        if ($version === '1.0.0') {
+            foreach (['/plugin.json', '/Plugin.php'] as $datei) {
+                touch(self::PLUGIN_DEST . $datei, time() - 60);
+            }
+        }
     }
 
     private static function removeTree(string $pfad): void {

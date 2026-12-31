@@ -31,6 +31,9 @@ class BackupSettingsTest extends FunctionalTestCase {
         $response = $admin->get('/admin/backups');
         $this->assertSame(200, $response->statusCode);
         $this->assertStringContainsString('Backups', $response->body);
+        // Der Testserver hat keinen BACKUP_KEY - dann steht hier die Warnung (Audit T22).
+        $this->assertStringContainsString('data-hinweis="backup-schluessel"', $response->body);
+        $this->assertStringContainsString('Sicherungen gehen unverschlüsselt an das Ziel', $response->body);
     }
 
     public function testUpdateBackupSettingsRequiresCsrfToken(): void {

@@ -5,6 +5,7 @@ namespace App\Controllers;
 
 use App\Database;
 use App\Security\EmailSecondFactor;
+use App\Security\Entsperrlink;
 use App\Security\LoginIdentifier;
 use App\Security\Passkeys;
 use App\Security\KontoSicherheit;
@@ -93,13 +94,14 @@ class AuthController extends BaseController {
         // gegen DASSELBE Konto die doppelte Zahl an Versuchen. Deshalb steht
         // die Kontokennung im Schlüssel, sobald das Konto gefunden ist.
         //
-        // Trifft die Eingabe kein Konto, bleibt die normalisierte Kennung der
-        // Schlüssel - es gibt nichts Besseres, und es gibt auch nichts zu
-        // erraten. Das Präfix trennt beide Fälle sauber: Ohne es teilte sich
-        // ein Konto mit der ID 5 einen Zähler mit jemandem, der "5" eintippt.
+        // Trifft die Eingabe kein Konto, ist ein Abdruck der normalisierten
+        // Kennung der Schlüssel (siehe unbekannteKennungKey()) - nie die
+        // Eingabe selbst. Das Präfix trennt beide Fälle sauber: Ohne es
+        // teilte sich ein Konto mit der ID 5 einen Zähler mit jemandem, der
+        // "5" eintippt.
         $kontoKey = $user !== null
             ? 'uid:' . (int)$user['id']
-            : 'kennung:' . LoginIdentifier::normalize($kennung);
+            : self::unbekannteKennungKey($kennung);
         $accountIdentifier = $kontoKey . '|' . $ipKey;
 
         $accRes = \App\Security\RateLimiter::reserveAttempt($accountIdentifier, 'login');
@@ -119,9 +121,14 @@ class AuthController extends BaseController {
         // Deshalb bremst er nur: Ab KONTO_BREMSE_AB Fehlversuchen im Fenster
         // verlangt die Anmeldung zusätzlich die Spam-Schutz-Abfrage (Kontext
         // 'login'), und ohne gelöste Aufgabe wird das Passwort gar nicht erst
-        // geprüft. Das Konto selbst kommt mit gelöster Aufgabe jederzeit
-        // hinein. Unbekannte Kennungen werden genauso behandelt - die Bremse
+        // geprüft. Unbekannte Kennungen werden genauso behandelt - die Bremse
         // verrät nicht, ob es ein Konto gibt.
+        //
+        // Weil ein Skript die Aufgabe lösen kann, braucht ein Konto mit
+        // bestätigter Adresse danach zusätzlich den Entsperrlink aus seiner
+        // Mail (Audit T23, siehe App\Security\Entsperrlink). Die Aufgabe
+        // steht trotzdem bei allen davor: Fiele sie nur bei diesen Konten weg,
+        // wäre schon das Formular die Auskunft, dass es das Konto gibt.
         //
         // Ein einzelnes /64 erreicht die Schwelle nie: Der Konto|/64-Zähler
         // (5) sperrt vorher, und dann wird hier gar nicht erst gebucht.
@@ -137,7 +144,21 @@ class AuthController extends BaseController {
         // Passwort - an "Sicherheitsabfrage nötig" und kostete erneut eine
         // login_ip-Buchung.
         $bremseAktiv = $kontoRes === null;
-        if ($kontoRes === null) {
+        $linkNoetig = false;
+        if ($kontoRes === null && $user !== null && Entsperrlink::freigegeben($user)) {
+            // Der Inhaber hat in diesem Browser den Link geöffnet: Für ihn
+            // gibt es die Bremse nicht. Gezählt wird weiter, und der
+            // Konto|IP-Zähler oben gilt auch für ihn.
+            $bremseAktiv = false;
+            $kontoRes = \App\Security\RateLimiter::reserveAttempt(
+                $kontoKey,
+                self::KONTO_BREMSE_TYP,
+                PHP_INT_MAX,
+                self::KONTO_BREMSE_FENSTER
+            );
+        }
+        $bremseSeit = microtime(true);
+        if ($bremseAktiv) {
             $captcha = \App\Security\Captcha::verify($this->settings, 'login', $_POST);
             if ($captcha !== \App\Security\Captcha::OK) {
                 // Kein Passwort geprüft: Der Konto|IP-Versuch zählt nicht.
@@ -168,19 +189,22 @@ class AuthController extends BaseController {
                 PHP_INT_MAX,
                 self::KONTO_BREMSE_FENSTER
             );
+            $linkNoetig = $user !== null && Entsperrlink::verlangen($user, $this->settings);
         }
         $gebucht[] = $kontoRes;
 
-        if ($user === null) {
+        if ($user === null || $linkNoetig) {
             // Gleich lange Antwort, egal ob es das Konto gibt (#348).
             // Ohne diesen Vergleich kostet ein Treffer eine bcrypt-Prüfung
             // und ein Fehlschlag nichts - die Uhr verriete damit, welche
             // Benutzernamen und Adressen existieren. Der Abdruck unten
-            // gehört zu keinem Konto und trifft nie.
+            // gehört zu keinem Konto und trifft nie. Dasselbe gilt, solange
+            // der Entsperrlink fehlt: Das Passwort wird dann nicht geprüft,
+            // und die Antwort sagt nicht, ob es gestimmt hätte.
             password_verify($password, self::VERGLEICHSHASH);
         }
 
-        if ($user && password_verify($password, $user['password_hash'])) {
+        if ($user && !$linkNoetig && password_verify($password, $user['password_hash'])) {
             // Zuerst die Buchungen freigeben - vor jeder Weiterleitung und
             // jedem exit. Der kontoweite Zähler wird dabei bewusst NICHT
             // geleert, nur die eigene Buchung zurückgenommen: Sonst setzte
@@ -218,7 +242,43 @@ class AuthController extends BaseController {
 
         // Fehlschlag: Alle Buchungen bleiben stehen - sie SIND die
         // Fehlversuche.
-        $this->loginFehlerseite('auth.invalid_credentials', $kennung, $bremseAktiv);
+        if (!$bremseAktiv) {
+            $this->loginFehlerseite('auth.invalid_credentials', $kennung, false);
+            return;
+        }
+        // Unter der Bremse EINE Antwort für alle Fälle - falsches Passwort,
+        // unbekannte Kennung, fehlender Link. Der Mailversand soll sich auch
+        // an der Uhr nicht zeigen (siehe padResponseTime()).
+        self::padResponseTime($bremseSeit);
+        $this->loginFehlerseite(
+            Entsperrlink::moeglich($this->settings) ? 'auth.login_unlock_hint' : 'auth.invalid_credentials',
+            $kennung,
+            true
+        );
+    }
+
+    /**
+     * GET /login/entsperren - der Link aus der Entsperrmail (Audit T23).
+     *
+     * Meldet niemanden an. Er nimmt nur die kontoweite Bremse für diesen
+     * Browser weg und leert den Konto|IP-Zähler, an dem der Inhaber nach
+     * eigenen Versuchen hängen kann.
+     */
+    public function loginEntsperren(): void {
+        $token = $_GET['token'] ?? '';
+        $konto = is_string($token) ? Entsperrlink::konto($token) : null;
+        if ($konto === null) {
+            $this->loginFehlerseite('auth.login_unlock_invalid', '', false);
+            return;
+        }
+
+        Entsperrlink::freigeben($konto['id'], $konto['session_version']);
+        \App\Security\RateLimiter::clearAttempts(
+            'uid:' . $konto['id'] . '|' . \App\Security\ClientIp::rateLimitKey(),
+            'login'
+        );
+        header('Location: /login?success=unlocked');
+        exit;
     }
 
     /**
@@ -323,7 +383,7 @@ class AuthController extends BaseController {
         $db = Database::getInstance();
         $stmt = $db->prepare(
             "SELECT id, username, email, password_hash, totp_enabled, email_2fa_enabled, email_verification_token,
-                    email_verification_expires_at, created_at
+                    email_verification_expires_at, created_at, session_version
              FROM users
              WHERE (email = ? OR username = ?) AND deleted_at IS NULL AND deactivated_at IS NULL
              LIMIT 2"
@@ -1455,9 +1515,9 @@ class AuthController extends BaseController {
             // Adressen hat, umging die IP-Grenze und flutete ein Postfach
             // trotzdem. Über der Grenze wird STILL nichts erzeugt - Antwort
             // und Antwortzeit bleiben gleich, die Route wird kein Orakel.
-            // Gezählt wird nur ein Abdruck der Adresse: login_attempts wird
-            // nie aufgeräumt, und beliebige eingetippte Fremdadressen haben
-            // dort im Klartext nichts verloren.
+            // Gezählt wird nur ein Abdruck der Adresse: login_attempts landet
+            // in jeder Sicherung, und beliebige eingetippte Fremdadressen
+            // haben dort im Klartext nichts verloren.
             && \App\Security\RateLimiter::reserveAttempt(
                 self::resetEmpfaengerKey($email),
                 self::RESET_EMPFAENGER_TYP,
@@ -1514,6 +1574,25 @@ class AuthController extends BaseController {
      */
     public static function resetEmpfaengerKey(string $email): string {
         return 'mail:' . hash('sha256', mb_strtolower(trim($email), 'UTF-8'));
+    }
+
+    /**
+     * Zählerschlüssel einer Anmeldekennung, die kein Konto trifft: HMAC der
+     * normalisierten Kennung mit dem APP_KEY, nie die Eingabe selbst.
+     *
+     * Bis dahin stand hier die Kennung im Klartext - samt IP in
+     * login_attempts und damit in jeder Sicherung. Wer sein Passwort ins
+     * Namensfeld tippt, hinterließ es dort. Ein ungesalzener Hash reichte
+     * nicht: Benutzernamen und vertippte Passwörter sind kurz, ein Abdruck
+     * ließe sich per Wörterbuch zurückrechnen. Der APP_KEY liegt nicht in
+     * der Datenbank und nicht im Dump.
+     *
+     * $schluessel nur für Tests, die den Schlüssel eines anderen Prozesses
+     * nachbilden.
+     */
+    public static function unbekannteKennungKey(string $kennung, ?string $schluessel = null): string {
+        $schluessel ??= defined('APP_KEY') ? (string)constant('APP_KEY') : '';
+        return 'kennung:' . hash_hmac('sha256', LoginIdentifier::normalize($kennung), $schluessel);
     }
 
     /**
@@ -1670,6 +1749,15 @@ class AuthController extends BaseController {
                     (string)$account['username']
                 );
             }
+        }
+
+        if ($account) {
+            // Wer den Reset-Link hatte, hat das Postfach - derselbe Nachweis
+            // wie beim Entsperrlink. Sonst stünde er mit dem neuen Passwort
+            // gleich wieder vor der kontoweiten Bremse.
+            $stmt = $db->prepare("SELECT session_version FROM users WHERE id = ?");
+            $stmt->execute([(int)$account['id']]);
+            Entsperrlink::freigeben((int)$account['id'], (int)$stmt->fetchColumn());
         }
 
         // Consume reset token

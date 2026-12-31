@@ -39,6 +39,43 @@ class RateLimiter {
     public const MAX_TYPE_LENGTH = 20;
 
     /**
+     * Wie lange eine Zeile in login_attempts liegen bleibt.
+     *
+     * Die Tabelle wurde bisher nie aufgeräumt: Sie wuchs unbegrenzt und trug
+     * Kennungen und IP-Adressen in jede Sicherung. Gebraucht wird eine Zeile
+     * nur, solange ein Zählfenster sie sieht - das längste im Kern sind 24
+     * Stunden (EmailVerification::RESEND_WINDOW). Sieben Tage lassen Raum
+     * darüber und halten die Statistik (StatsApiController) für eine Woche.
+     * Ein Zählfenster jenseits dieser Frist zählte zu wenig.
+     */
+    public const AUFBEWAHRUNG_SEKUNDEN = 7 * 86400;
+
+    /** Name der täglichen Aufräum-Aufgabe beim Scheduler. */
+    public const TASK_NAME = 'login_attempts.cleanup';
+
+    /**
+     * Meldet das tägliche Aufräumen an. Ohne Datenbankzugriff - das läuft im
+     * Bootstrap jedes Requests (siehe public/index.php).
+     */
+    public static function registerScheduledTask(): void {
+        \App\Service\Scheduler::register(self::TASK_NAME, 86400, [self::class, 'aufraeumen']);
+    }
+
+    /**
+     * Löscht Zeilen, die älter als AUFBEWAHRUNG_SEKUNDEN sind. Fehler gehen
+     * an den Scheduler (Status und Audit-Log), nicht ins Leere.
+     *
+     * @return int Zahl der gelöschten Zeilen
+     */
+    public static function aufraeumen(): int {
+        $stmt = Database::getInstance()->prepare(
+            "DELETE FROM login_attempts WHERE created_at < DATE_SUB(NOW(), INTERVAL ? SECOND)"
+        );
+        $stmt->execute([self::AUFBEWAHRUNG_SEKUNDEN]);
+        return $stmt->rowCount();
+    }
+
+    /**
      * Prüft, ob für den gegebenen Identifier/Typ das Versuchslimit erreicht wurde.
      *
      * @param string $identifier Eindeutiger Bezug (z. B. E-Mail-Adresse oder Benutzer-ID)

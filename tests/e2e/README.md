@@ -2,9 +2,8 @@
 
 Ein „maximal echter" Integrationstest des Frameworks **mit allen Addons gegen
 echte externe Dienste** — als Ergänzung zu den schnellen Unit-/Integration-/
-Functional-Tests (die den Code netzwerkfrei abdecken). Gedacht für den lokalen
-`devhost-tests`-Nachtlauf, der Fehler als selbst-schließendes GitHub-Issue
-meldet.
+Functional-Tests (die den Code netzwerkfrei abdecken). Gedacht für einen
+lokalen Nachtlauf mit den Phasen Aufbau, Schritt und Abbau.
 
 ## Was geprüft wird
 
@@ -34,13 +33,16 @@ Passkey hinzufügt.
 **Kein SSO**: Der OIDC-Code ist durch die Fake-IdP-Tests der Functional-Suite
 abgedeckt; ein echtes Authentik wäre für ein Nacht-Gate zu schwer/fragil.
 
-**Kein echter Mailserver**: mailpit statt des Host-Mailservers — der geschützte
-Dienst wird nie angefasst (genau die Verkettung, die hier mal einen Ausfall
-verursacht hat).
+**Test-Postfächer**: Alle Adressen des Parcours liegen standardmäßig unter
+`example.com`. Ein Lauf gegen echte Postfächer setzt `MAIL_DOMAIN` (oder
+`ADMIN_EMAIL`, `SMTP_USER`, `TEST_MAIL` einzeln) per Umgebung.
+
+**Kein echter Mailserver**: mailpit statt eines produktiven Mailservers — ein
+echter Dienst wird nie angefasst.
 
 ## Aufbau
 
-| Skript | Rolle im `devhost-tests` | Verhalten bei Fehler |
+| Skript | Phase im Nachtlauf | Verhalten bei Fehler |
 |---|---|---|
 | `spinup.sh` | `aufbau` | reine Umgebung hoch — Fehler ⇒ **nicht geprüft** |
 | `run.sh` | `schritt` | Parcours + Assertions — echter Fehler ⇒ **rot** |
@@ -56,27 +58,18 @@ gegen das 60/h-Limit) tritt das praktisch nicht auf.
 
 ## Aktivieren im Nachtlauf
 
-Ein eigener Abschnitt in `/etc/devhost-tests.conf` (bewusst getrennt von
-`[Hengstverzeichnis_Framework]`, damit ein Umgebungsfehler des E2E nicht die
-schnellen Tests als „nicht geprüft" markiert):
+Der Läufer ruft die drei Skripte nacheinander mit derselben `TESTLAUF_NS` auf.
+Den E2E-Lauf getrennt von den schnellen Tests führen, damit ein Umgebungsfehler
+des E2E nicht die schnellen Tests als „nicht geprüft" markiert.
 
-```ini
-[Hengstverzeichnis_E2E]
-herkunft = https://github.com/Celestial0579/Hengstverzeichnis_Framework.git
-github   = Celestial0579/Hengstverzeichnis_Framework
-aufbau   = TESTLAUF_NS="$TESTLAUF_NS" tests/e2e/spinup.sh
-schritt E2E = TESTLAUF_NS="$TESTLAUF_NS" tests/e2e/run.sh
-abbau    = TESTLAUF_NS="$TESTLAUF_NS" tests/e2e/teardown.sh
-```
-
-Alles Erzeugte trägt das Präfix `$TESTLAUF_NS-` (Container/Netz), fällt also
-unter den `container:devhost-tests-*`, den der Nachtlauf bei `arbeit`
-beansprucht.
+Alles Erzeugte trägt das Präfix `$TESTLAUF_NS-` (Container/Netz). Verlangt
+der Docker-Aufruf auf dem Testrechner eine Eigentümerkennung für diese
+Container, setzt der Läufer sie selbst in der Umgebung der Skripte.
 
 ## Manuell ausführen
 
 ```bash
-export TESTLAUF_NS=e2e-manuell         # eigener Namensraum, vorher arbeit-claim
+export TESTLAUF_NS=e2e-manuell         # eigener Namensraum
 tests/e2e/spinup.sh && tests/e2e/run.sh ; tests/e2e/teardown.sh
 ```
 

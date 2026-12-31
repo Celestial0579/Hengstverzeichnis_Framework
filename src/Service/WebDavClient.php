@@ -28,7 +28,57 @@ final class WebDavClient implements BackupTarget {
         private readonly string $baseUrl,
         private readonly string $username,
         private readonly string $password,
-    ) {}
+    ) {
+        if (!self::transportErlaubt($baseUrl)) {
+            throw new \RuntimeException(
+                'WebDAV-Ziel abgelehnt: Die URL muss mit https:// beginnen. Über http:// gingen Zugangsdaten '
+                . 'und Sicherung im Klartext durchs Netz - erlaubt nur für localhost/127.0.0.1 oder mit '
+                . self::KLARTEXT_ERLAUBT_ENV . '=1.'
+            );
+        }
+    }
+
+    /**
+     * Umgebungsvariable, die http:// zu einem fremden Host ausdrücklich
+     * zulässt - für Testumgebungen mit einem WebDAV-Ziel in einem
+     * abgeschotteten Netz (tests/e2e). Nicht für den Produktivbetrieb.
+     */
+    public const KLARTEXT_ERLAUBT_ENV = 'BACKUP_WEBDAV_HTTP_ERLAUBT';
+
+    /**
+     * Darf über diese Basis-URL gesprochen werden?
+     *
+     * Bisher wurde jede URL angenommen. Mit http:// gingen Basic-Auth und
+     * der Datenbank-Dump jede Nacht im Klartext durchs Netz - ein vergessenes
+     * "s" genügte. Jetzt gilt: https immer; http nur zur eigenen Maschine
+     * (localhost, 127.0.0.0/8, ::1) oder mit dem Schalter
+     * KLARTEXT_ERLAUBT_ENV. Andere oder fehlende Schemata werden abgelehnt -
+     * ohne Schema läse der Stream-Wrapper in request() eine lokale Datei.
+     */
+    public static function transportErlaubt(string $baseUrl): bool {
+        $teile = parse_url(trim($baseUrl));
+        if (!is_array($teile)) {
+            return false;
+        }
+        $schema = strtolower((string)($teile['scheme'] ?? ''));
+        if ($schema === 'https') {
+            return true;
+        }
+        if ($schema !== 'http') {
+            return false;
+        }
+
+        $host = strtolower(trim((string)($teile['host'] ?? ''), '[]'));
+        if ($host === 'localhost' || $host === '::1') {
+            return true;
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false && str_starts_with($host, '127.')) {
+            return true;
+        }
+
+        $schalter = getenv(self::KLARTEXT_ERLAUBT_ENV);
+        return $schalter !== false && in_array(strtolower(trim($schalter)), ['1', 'true', 'yes', 'on'], true);
+    }
 
     public function putObject(string $key, string $body, string $contentType = 'application/octet-stream'): void {
         $this->ensureParentCollectionExists($key);

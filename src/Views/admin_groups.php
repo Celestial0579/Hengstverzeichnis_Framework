@@ -63,7 +63,7 @@ function summarizeGroupPermissions(array $group, array $permissions, int $totalC
     return "{$count} von {$totalCount}";
 }
 ?>
-<div style="display: flex; flex-direction: column; gap: 1.5rem; max-width: 1000px; margin: 0 auto;">
+<div style="display: flex; flex-direction: column; gap: 1.5rem;">
 
     <div class="card" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
         <h2 style="margin: 0;">👥 Gruppen & Berechtigungen</h2>

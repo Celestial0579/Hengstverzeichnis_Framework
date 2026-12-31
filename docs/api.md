@@ -1,6 +1,140 @@
-# JSON-API (`/api/horses`, `/api/stats`)
+# JSON-API (`/api/…`)
 
 Schlanke, **rein lesende** JSON-API für Katalogdaten ([#47](https://github.com/Celestial0579/Hengstverzeichnis_Framework/issues/47)), gedacht für Verbandsseiten oder Drittsysteme, die Katalogdaten programmatisch einbinden wollen, statt HTML zu scrapen.
+
+| Adresse | Inhalt | Rechte des Schlüssels |
+|---|---|---|
+| [`/api/openapi`](#get-apiopenapi) | Beschreibung aller Adressen für Programme | keiner nötig |
+| [`/api/v1/horses`](#get-apiv1horses) | Pferde auflisten und suchen | `horses.view`¹ |
+| [`/api/v1/horses/filters`](#get-apiv1horsesfilters) | Auswahllisten für die Suche | `horses.view` |
+| [`/api/v1/horses/{id}`](#get-apiv1horsesid) | ein Pferd | `horses.view`¹ |
+| [`/api/v1/horses/{id}/pedigree`](#get-apiv1horsesidpedigree) | Stammbaum | `horses.view` |
+| [`/api/v1/horses/{id}/media`](#get-apiv1horsesidmedia) | Fotos und Videos | `horses.view` |
+| [`/api/v1/contacts`](#get-apiv1contacts) | Kontakte, ohne Kontaktdaten | `contacts.view` |
+| [`/api/v1/contacts/{id}`](#get-apiv1contactsid) | ein Kontakt mit seinen Pferden | `contacts.view`² |
+| [`/api/v1/stats`](#get-apiv1stats-und-get-apistats) | Zeitreihen für Dashboards | `stats.view` |
+
+¹ Namen von Züchter, Besitzer und Deckstation zusätzlich mit `contacts.view`.
+² Pferde zusätzlich mit `horses.view`, private Kontaktdaten nur mit
+ausdrücklichem `contacts.internal`.
+
+Dazu kommen drei ältere Adressen ohne Version: [`/api/horses`](#get-apihorses),
+[`/api/horses/show`](#get-apihorsesshowueln) und `/api/stats`. Sie bleiben für
+bestehende Anbindungen unverändert. Neue Programme nehmen `/api/v1`.
+
+## Schritt für Schritt ausprobieren
+
+Die Befehle sind für die PowerShell unter Windows. `verzeichnis.example.org`
+durch die eigene Adresse ersetzen.
+
+1. Anmelden, `/api-keys` öffnen, Bezeichnung eintragen, **Nur ausgewählte
+   Rechte** wählen, „Pferde → Lesen“ und „Kontakte → Lesen“ anhaken,
+   erstellen.
+2. Den angezeigten Schlüssel sofort kopieren. Er erscheint nur einmal.
+3. Schlüssel und Adresse für dieses Fenster merken. Der Schlüssel wird
+   abgefragt und steht so nicht im Befehlsverlauf:
+
+   ```powershell
+   $adresse = 'https://verzeichnis.example.org'
+   $kopf = @{ Authorization = 'Bearer ' + (Read-Host 'Schlüssel') }
+   ```
+
+4. Die ersten zehn Pferde abrufen:
+
+   ```powershell
+   (Invoke-RestMethod "$adresse/api/v1/horses?per_page=10" -Headers $kopf).data | Format-Table id, name, ueln
+   ```
+
+5. Mit einer `id` daraus den Stammbaum holen:
+
+   ```powershell
+   Invoke-RestMethod "$adresse/api/v1/horses/42/pedigree" -Headers $kopf | ConvertTo-Json -Depth 20
+   ```
+
+6. Wird der Schlüssel nicht mehr gebraucht: unter `/api-keys` widerrufen. Das
+   wirkt sofort.
+
+| Was passiert | Woran es liegt |
+|---|---|
+| `401 unauthorized` | Schlüssel falsch kopiert, abgelaufen oder widerrufen. Neuen ausstellen. |
+| `401`, obwohl der Schlüssel stimmt | Der Webserver reicht den `Authorization`-Header nicht an PHP weiter (bei manchen Hostern unter CGI/FastCGI). Beim Hoster nachfragen. |
+| `400 invalid_parameter` | Eine Angabe ist unbrauchbar. Das Feld `parameter` nennt sie. |
+| `403 forbidden` | Dem Schlüssel oder seinem Besitzer fehlt das Recht, das in `detail` steht. |
+| `404` bei einer `id`, die es gibt | Der Datensatz ist nicht veröffentlicht. |
+| `200`, aber leere Liste | Kein Treffer, nichts veröffentlicht, oder `page` liegt hinter der letzten Seite. |
+| `breeder`, `owner` sind `null` | Dem Schlüssel fehlt „Kontakte → Lesen“. |
+| `contact_details` ist `null` | Der Kontakt hat nicht zugestimmt, siehe [Private Kontaktdaten](#private-kontaktdaten). |
+
+## Regeln von `/api/v1`
+
+### Was gleich bleibt
+
+Adressen, Felder und ihre Bedeutung ändern sich in `/api/v1` nicht mehr. Dazukommen
+dürfen neue Adressen, neue Felder und neue Fehlerkennungen: Ein Programm muss
+Unbekanntes übergehen. Jede andere Änderung bekäme `/api/v2`, und `/api/v1`
+liefe daneben weiter.
+
+### Antworten
+
+Einzelne Datensätze stehen in `data`, Listen in `data` mit `meta`:
+
+```json
+{ "data": [], "meta": { "page": 1, "per_page": 50, "total_pages": 0, "total": 0 } }
+```
+
+`page` beginnt bei `1`, `per_page` geht von `1` bis `100` (Standard `50`).
+Hinter der letzten Seite ist `data` leer. Ein Programm blättert also, bis
+`page` gleich `total_pages` ist.
+
+### Fehler
+
+Alle Fehler haben die Form nach
+[RFC 9457](https://www.rfc-editor.org/rfc/rfc9457), mit dem Typ
+`application/problem+json`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Parameter \"q_sex\" muss einer dieser Werte sein: stallion, mare, gelding.",
+  "code": "invalid_parameter",
+  "parameter": "q_sex"
+}
+```
+
+Programme werten `code` aus, `detail` ist für Menschen und kann sich ändern.
+
+| Status | `code` | Bedeutung |
+|---|---|---|
+| 400 | `invalid_parameter` | unbrauchbare Angabe, `parameter` nennt sie |
+| 401 | `unauthorized` | Schlüssel fehlt, ist unbekannt, abgelaufen oder widerrufen |
+| 403 | `forbidden` | dem Schlüssel fehlt ein Recht |
+| 404 | `not_found` | nicht vorhanden oder nicht veröffentlicht; die API unterscheidet das nicht |
+| 404 | `unknown_address` | diese Adresse gibt es nicht, oder die `id` ist keine Zahl |
+| 405 | `method_not_allowed` | die API liest nur, erlaubt ist `GET` |
+| 500 | `internal_error` | Fehler im Programm, steht im Fehlerprotokoll des Servers |
+| 503 | `maintenance`, `database_unavailable`, `setup_required` | gerade nicht erreichbar, später erneut versuchen |
+
+Eigene Kennungen hat nur [`/api/v1/stats`](#grenzen-und-fehler).
+
+Eine leere Angabe (`q_sex=`) gilt als nicht gesetzt. Unbekannte Namen werden
+nicht beanstandet, weil Addons eigene Filter mitbringen.
+
+### Umstieg von den Adressen ohne Version
+
+| Bisher | Unter `/api/v1` |
+|---|---|
+| `/api/horses` | `/api/v1/horses` |
+| Filter `name`, `ueln`, `status`, `deceased=1` | `q_name`, `q_ueln`, `q_status`, `q_status=deceased` |
+| Filter `deceased=0` | keine Entsprechung, das Feld `is_deceased` auswerten |
+| Filter `color` (Teil des Werts) | `q_color` (**genauer** Wert aus `/api/v1/horses/filters`) |
+| `/api/horses/show?ueln=…` | `/api/v1/horses?q_ueln=…`, danach `/api/v1/horses/{id}` |
+| `/api/stats` | `/api/v1/stats` |
+| `per_page=all` | blättern, höchstens `100` je Seite |
+| Fehler `{"error", "message"}` | `{"code", "detail", …}` |
+| falscher Filterwert wird übergangen | `400 invalid_parameter` |
+| fehlendes Recht: leere Liste oder `404` | `403 forbidden` |
 
 ## Authentifizierung
 
@@ -9,12 +143,12 @@ es gibt keinen anonymen Zugriff. Der Schlüssel wird als Bearer-Token im
 `Authorization`-Header übergeben:
 
 ```bash
-curl -H "Authorization: Bearer hv_..." "https://example.org/api/horses"
+curl -H "Authorization: Bearer hv_..." "https://example.org/api/v1/horses"
 ```
 
 Ohne gültigen Schlüssel antwortet die API mit `401`, dem Header
-`WWW-Authenticate: Bearer realm="api"` und einem Body der Form
-`{"error":"unauthorized","message":"..."}`.
+`WWW-Authenticate: Bearer realm="api"` und der Kennung `unauthorized` (in
+`code`, bei den Adressen ohne Version in `error`).
 
 **Bewusst kein `?api_key=`-Parameter:** Query-Parameter landen in
 Server-Logfiles, `Referer`-Headern und der Browser-History. Aus demselben
@@ -54,14 +188,31 @@ Daraus folgt beides bewusst:
   es wird nichts eingefroren, was beim Anlegen galt.
 - Ein Schlüssel kann bewusst **weniger** dürfen (Least Privilege), z. B. ein
   reiner Lese-Schlüssel für ein Drittsystem, obwohl der Besitzer selbst
-  Schreibrechte hat. Für `/api/horses` ist `horses.view` das relevante Recht,
+  Schreibrechte hat. Für Pferde ist `horses.view` das relevante Recht,
   für die Kontaktnamen darin zusätzlich `contacts.view` (siehe unten), für
-  `/api/stats` das eigene Recht `stats.view`.
+  Zeitreihen das eigene Recht `stats.view`.
+
+### Private Kontaktdaten
+
+E-Mail, Telefon, Mobilnummer, Anschrift und Ansprechpartner stehen nur in
+`/api/v1/contacts/{id}`, im Feld `contact_details`. Es ist gefüllt, wenn
+
+- der Kontakt der Veröffentlichung zugestimmt hat (`contact_public`; dann
+  stehen die Angaben auch auf der Website), **oder**
+- beim Anlegen des Schlüssels „Kontakte → Intern lesen“ (`contacts.internal`)
+  **einzeln angehakt** wurde und der Besitzer das Recht noch hat.
+
+„Alle meine aktuellen Rechte“ genügt dafür nicht, auch nicht bei einem
+Administrator. So gibt kein bereits ausgestellter Schlüssel nach einem Update
+plötzlich private Daten heraus. Die interne Notiz und nicht veröffentlichte
+Kontakte gibt die API nie aus.
 
 ## Sicherheits-/Sichtbarkeitsmodell
 
-Die API liefert **ausschließlich Felder, die auch über den öffentlichen
-HTML-Katalog** (`/katalog`, `/horse?id=...`) einsehbar sind:
+Die API liefert **ausschließlich Felder, die auch über die öffentlichen
+Seiten** (`/katalog`, `/horse?id=...`, `/kontakt?id=...`) einsehbar sind.
+Ausnahmen sind [private Kontaktdaten](#private-kontaktdaten) mit
+ausdrücklichem Recht und die Zeitreihen. Im Einzelnen:
 
 - Nur veröffentlichte Pferde (`is_published`); gelöschte (`deleted_at`)
   erscheinen nie - genau wie im HTML-Katalog.
@@ -81,8 +232,9 @@ HTML-Katalog** (`/katalog`, `/horse?id=...`) einsehbar sind:
   nur „Pferde → Lesen“ bekommt die Namen also nicht; Scopes lassen sich
   nicht nachträglich ändern, dafür einen neuen Schlüssel mit beiden Rechten
   ausstellen.
-- Fehlt dem Schlüssel `horses.view` (beim Besitzer oder im Scope), liefert
-  `GET /api/horses` eine
+- Fehlt dem Schlüssel ein Recht (beim Besitzer oder im Scope), antwortet
+  `/api/v1` mit `403`, bevor es nachsieht, ob es den Datensatz gibt. Bei den
+  Adressen ohne Version liefert `GET /api/horses` eine
   **leere Liste mit `200`** (kein `403`) und `GET /api/horses/show` ein
   `404` - die API verrät dann nicht, ob Daten existieren.
 - **Kein Wildcard-CORS mehr.** Seit der Schlüsselpflicht wird kein
@@ -97,40 +249,60 @@ HTML-Katalog** (`/katalog`, `/horse?id=...`) einsehbar sind:
   Missbrauchsflächen (Login, 2FA, Registrierung, Passwort-Reset,
   DSGVO-Formular) - Katalog und API sind bewusst nicht limitiert.
 
-## `GET /api/horses`
+## `GET /api/openapi`
 
-Liste aller öffentlich sichtbaren Pferde, optional gefiltert und paginiert.
+Beschreibung aller Adressen, Parameter und Antworten nach **OpenAPI 3.1**, als
+einzige Adresse ohne Schlüssel. Damit zeigen Programme wie Swagger UI,
+Postman oder Insomnia die API an („Import“ → Adresse
+`https://verzeichnis.example.org/api/openapi`), und Generatoren bauen daraus
+fertigen Code für eine App.
 
-**Query-Parameter (alle optional):**
+Die Datei liegt im Quelltext unter `src/Api/openapi.json` und nennt weder Name
+noch Version der Installation; `info.version` ist die Fassung der
+Beschreibung.
+
+**Eine Adresse ändern oder ergänzen** (für Entwickler):
+
+1. Route in `public/index.php`, Controller auf Grundlage von
+   `JsonApiController`.
+2. Adresse in `src/Api/openapi.json` eintragen. Jedes Feld steht in
+   `required`; ein Feld, das nur im Code steht, meldet der Test.
+3. In `tests/Functional/ApiOpenApiTest.php` je beschriebenem Status einen
+   Abruf ergänzen.
+4. Beide Tests laufen lassen:
+   `vendor/bin/phpunit --filter 'OpenApiDateiTest|ApiOpenApiTest'`. Sie
+   schlagen fehl, wenn Route, Datei und echte Antwort nicht zusammenpassen,
+   und nennen das Feld.
+
+## `GET /api/v1/horses`
+
+Liste und Suche mit denselben Filtern wie die Katalogseite `/katalog`, auch denen der
+Addons. App und Website finden dasselbe. Alle gesetzten Filter gelten
+zusammen. Die Felder eines Pferds zeigt das [Beispiel](#felder-eines-pferds).
 
 | Parameter | Beschreibung |
 |---|---|
-| `search` | Volltextsuche über Name, UELN, ausländische UELN |
-| `name` | Teilstring-Suche im Namen |
-| `ueln` | Teilstring-Suche über UELN/ausländische UELN |
-| `color` | Teilstring-Suche in der Farbbezeichnung |
-| `status` | Exakt `active` oder `inactive` (Zuchtstatus) |
-| `deceased` | `0` (nur lebende) oder `1` (nur verstorbene) |
-| `birth_year_from` / `birth_year_to` | Geburtsjahr-Bereich |
-| `page` | Seite (Standard `1`) |
-| `per_page` | `10`/`25`/`50`/`100`/`all` (Standard `50`) |
-
-Bewusst ein kleinerer Filtersatz als die interaktive Katalog-Seite (dort u. a.
-zusätzlich Zucht-/Besitzer-/Deckstation-Filter) - bei Bedarf später
-erweiterbar, siehe `App\Controllers\ApiController::fetchHorses()`.
-
-> **Breaking in 0.x (Status-Split, #188):** Das Response-Feld `status` liefert
-> nur noch den Zuchtstatus (`active`/`inactive`) und nie mehr `deceased`; der
-> Lebensstatus steht in den neuen Feldern `is_deceased`/`death_year`. Ein
-> Filter `status=deceased` fällt wie jeder unbekannte Wert aus der Whitelist
-> und wird ignoriert - stattdessen `deceased=1` verwenden.
-
-**Beispiel:**
+| `search` | Suchbegriff über alle Felder des Katalogs |
+| `q_name`, `q_ueln`, `q_breed`, `q_description` | Teil des Werts |
+| `q_color` | **genaue** Farbbezeichnung aus `/api/v1/horses/filters` |
+| `q_sex` | `stallion`, `mare` oder `gelding` |
+| `q_status` | `active`, `inactive` oder `deceased` |
+| `q_sire`, `q_dam` | Teil von Name oder Lebensnummer des Elternteils |
+| `q_breeder`, `q_owner`, `q_keeper`, `q_station` | Teil des Namens; ohne `contacts.view` → `403 forbidden` |
+| `birth_year_from`/`_to`, `death_year_from`/`_to` | Jahre |
+| `birth_date_from`/`_to` | `JJJJ-MM-TT` |
+| `height_from`/`_to` | Stockmaß in cm |
+| `page`, `per_page` | Seite und Einträge je Seite, höchstens `100` (Standard `50`) |
 
 ```bash
 curl -H "Authorization: Bearer hv_..." \
-  "https://example.org/api/horses?status=active&birth_year_from=2015&per_page=25"
+  "https://example.org/api/v1/horses?q_status=active&birth_year_from=2015&per_page=25"
 ```
+
+Anders als im Katalog wird ein unbrauchbarer Wert nicht übergangen, sondern
+mit `400` abgelehnt.
+
+### Felder eines Pferds
 
 ```json
 {
@@ -168,28 +340,126 @@ curl -H "Authorization: Bearer hv_..." \
 lange zwischenspeichern. Die Adresse bitte unverändert übernehmen und nicht
 aus der ID nachbauen.
 
+## `GET /api/v1/horses/filters`
+
+Auswahllisten für die Suche: `colors` und `breeds`, die bei veröffentlichten
+Pferden vorkommen, dazu die festen Werte `sexes` und `statuses`.
+
+## `GET /api/v1/horses/{id}`
+
+Ein Pferd über seine `id` aus der Liste, mit denselben Feldern. Mit einer
+Lebensnummer zuerst suchen: `/api/v1/horses?q_ueln=…`. Viele Pferde haben
+keine, deshalb ist die `id` der Schlüssel.
+
+## `GET /api/v1/horses/{id}/pedigree`
+
+Stammbaum eines Pferds, `generations` von `1` bis `5` (Standard `3`).
+
+```json
+{
+  "data": {
+    "id": 42, "name": "Quantum", "ueln": "DE001TESTM01", "birth_year": 2015,
+    "color": "Rappe", "is_placeholder": false,
+    "sire": {
+      "id": null, "name": "Quantensprung", "ueln": null, "birth_year": null,
+      "color": null, "is_placeholder": true, "sire": null, "dam": null
+    },
+    "dam": null
+  },
+  "meta": { "generations": 3 }
+}
+```
+
+`is_placeholder: true` heißt: Der Vorfahre ist nur als Text hinterlegt, ohne
+eigenen Datensatz. Ein verknüpfter, aber nicht veröffentlichter Vorfahre
+fehlt (`null`), auch seine `id` steht nirgends.
+
+## `GET /api/v1/horses/{id}/media`
+
+Fotos und Videos in der Reihenfolge der Detailseite. Bilder haben drei
+Adressen: `image_url` (Original), `card_url` (bis 800 Bildpunkte breit) und
+`thumb_url` (bis 320). Videos liegen bei einem anderen Anbieter und haben nur
+`video_url`.
+
+Die Bildadressen prüfen beim Abruf die **Gastrechte der Website**, nicht den
+Schlüssel. Dürfen Gäste keine Pferde sehen, kommt auch die App nicht an die
+Bilder.
+
+## `GET /api/v1/contacts`
+
+Veröffentlichte Kontakte, seitenweise: `id`, `name`, `city`, `state`,
+`country`, `website`, `is_breeder`, `profile_url`. **Nie** E-Mail, Telefon
+oder Anschrift. Parameter: `search` (Teil von Name oder Ort), `is_breeder`
+(`0`/`1`), `page`, `per_page` (höchstens `100`).
+
+## `GET /api/v1/contacts/{id}`
+
+Ein Kontakt mit den Feldern der Liste und zusätzlich:
+
+| Feld | Inhalt |
+|---|---|
+| `contact_public` | Hat der Kontakt der Veröffentlichung zugestimmt? |
+| `contact_details` | E-Mail, Telefon, Anschrift … oder `null`, siehe [Private Kontaktdaten](#private-kontaktdaten) |
+| `horses` | veröffentlichte Pferde, je Rolle (`breeder`, `owner`, `keeper`, `station`) eine Zeile, höchstens 200; `null` ohne `horses.view` |
+| `horses_truncated` | `true`, wenn es mehr als 200 sind |
+
+## `GET /api/horses`
+
+Ältere Adresse, bleibt unverändert. Liste aller öffentlich sichtbaren Pferde, optional gefiltert und paginiert.
+
+**Query-Parameter (alle optional):**
+
+| Parameter | Beschreibung |
+|---|---|
+| `search` | Volltextsuche über Name, UELN, ausländische UELN |
+| `name` | Teilstring-Suche im Namen |
+| `ueln` | Teilstring-Suche über UELN/ausländische UELN |
+| `color` | Teilstring-Suche in der Farbbezeichnung |
+| `status` | Exakt `active` oder `inactive` (Zuchtstatus) |
+| `deceased` | `0` (nur lebende) oder `1` (nur verstorbene) |
+| `birth_year_from` / `birth_year_to` | Geburtsjahr-Bereich |
+| `page` | Seite (Standard `1`) |
+| `per_page` | `10`/`25`/`50`/`100`/`all` (Standard `50`) |
+
+Bewusst ein kleiner Filtersatz. Alle Filter der Katalogseite bietet
+[`/api/v1/horses`](#get-apiv1horses).
+
+> **Breaking in 0.x (Status-Split, #188):** Das Response-Feld `status` liefert
+> nur noch den Zuchtstatus (`active`/`inactive`) und nie mehr `deceased`; der
+> Lebensstatus steht in den neuen Feldern `is_deceased`/`death_year`. Ein
+> Filter `status=deceased` fällt wie jeder unbekannte Wert aus der Whitelist
+> und wird ignoriert - stattdessen `deceased=1` verwenden.
+
+**Beispiel:**
+
+```bash
+curl -H "Authorization: Bearer hv_..." \
+  "https://example.org/api/horses?status=active&birth_year_from=2015&per_page=25"
+```
+
+Die Antwort sieht aus wie unter [Felder eines Pferds](#felder-eines-pferds). In
+`meta` ist `total_pages` mindestens `1`, und eine zu hohe `page` liefert die
+letzte Seite.
+
 ## `GET /api/horses/show?ueln=...`
 
-Einzelnes Pferd über seine UELN (exakte Übereinstimmung, `ueln` oder
+Ältere Adresse, bleibt unverändert. Einzelnes Pferd über seine UELN (exakte Übereinstimmung, `ueln` oder
 `foreign_ueln`). Antwortet mit `404` und
 `{"error":"not_found","message":"..."}`, falls keine Übereinstimmung
 existiert, oder `400` und `{"error":"missing_ueln","message":"..."}`, falls
 der Parameter fehlt.
 
-Aus Konsistenz mit dem restlichen Routing des Kerns (`App\Router` unterstützt
-ausschließlich exakte Pfade, keine Platzhalter-Segmente) als Query-Parameter
-statt Pfad-Segment (`/api/horses/{ueln}`) umgesetzt.
-
 ```json
 { "data": { "id": 42, "name": "Quantum", "...": "..." } }
 ```
 
-## `GET /api/stats`
+## `GET /api/v1/stats` und `GET /api/stats`
 
 Zeitreihen für externe Dashboards ([#270](https://github.com/Celestial0579/Hengstverzeichnis_Framework/issues/270)).
 Gedacht für Grafana über eine generische JSON-Datenquelle (z. B. das
 Infinity-Plugin), die Bearer-Header nativ kennt — es braucht kein eigenes
-Grafana-Plugin.
+Grafana-Plugin. Beide Adressen liefern dieselben Zahlen, nur die Form der
+Fehler unterscheidet sich.
 
 ### Eigenes Recht: `stats.view`
 
@@ -281,7 +551,7 @@ gebundene Parameter in Prepared Statements.
 1. Datenquelle *Infinity* anlegen, Authentifizierung → *Bearer Token*, Wert:
    der unter `/api-keys` erzeugte Schlüssel (Scope auf `stats.view` begrenzen).
 2. Query-Typ *JSON*, URL z. B.
-   `https://<host>/api/stats?metric=horses.created&interval=week`.
+   `https://<host>/api/v1/stats?metric=horses.created&interval=week`.
 3. *Rows/Root selector*: `data`, Spalten `bucket` (Format `Time`, `YYYY-MM-DD`)
    und `value` (`Number`).
 4. Zeitraum aus dem Dashboard durchreichen: `from`/`to` als
@@ -296,3 +566,9 @@ längst in den Fachtabellen — eine zweite, redundante Ablage müsste befüllt,
 überwacht und aufgeräumt werden und wäre nach einem Rollback still
 unvollständig. Reicht die Tagesauflösung nicht mehr, ist das der Moment für
 einen Sammler; vorher nicht.
+
+## Was es noch nicht gibt
+
+**Prüfungen** (Leistungsprüfungen, Schauergebnisse) speichert der Kern nicht,
+das macht das Addon `zuchtschau-ergebnisse`. Eine Adresse dafür müsste das
+Addon mitbringen.

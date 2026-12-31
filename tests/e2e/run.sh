@@ -17,9 +17,6 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 E2E_DIR="$REPO_ROOT/tests/e2e"
 # shellcheck disable=SC1091
 source "$E2E_DIR/.e2e-state"
-# Gegenüber dem docker-Wrapper als Eigentümer der ${NS}-* Container ausweisen
-# (sonst blockiert er das Aufräumen der EIGENEN Container, siehe lehren.json).
-[[ -n "${TESTLAUF_NS:-}" && -z "${ARBEIT_ID:-}" ]] && export ARBEIT_ID="$TESTLAUF_NS"
 OUT="$E2E_DIR/artefakte"
 mkdir -p "$OUT"; rm -f "$OUT"/*.png "$OUT"/*.md "$OUT"/*.log 2>/dev/null || true
 

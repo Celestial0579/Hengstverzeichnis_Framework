@@ -368,6 +368,40 @@ fachlichen Bereiche (Pferde, Personen, Deckstationen) regelt
 Berechtigungsmatrix (`/admin/groups`) mit eingeschränkten Papierkorb-Rechten
 für Nicht-Admins (siehe [database.md](database.md#soft-delete--papierkorb)).
 
+**Ersteinrichtung und letztes Admin-Konto.** Nach der Ersteinrichtung steht
+in `settings` der Merker `setup_abgeschlossen`; solange er gesetzt ist, bleibt
+`/setup` zu, auch wenn kein Admin-Konto mehr da ist
+(`SetupController::needsSetup()`). Nur ein Werksreset leert `settings` und
+öffnet die Einrichtung wieder. Das letzte Admin-Konto lässt sich nicht in den
+Papierkorb legen, auch nicht, wenn sich zwei Admins im selben Moment
+gegenseitig löschen (`App\Security\LetztesAdminKonto`, gesperrte
+Admin-Zeilen). Dasselbe gilt für das Entziehen der Gruppe `admin` über das
+Benutzerformular: Es läuft samt allen übrigen Änderungen in einer
+Transaktion, und der letzte Entzug wird mit einer Meldung abgelehnt. Steht die
+Instanz trotzdem ohne Administrator da (etwa nach Eingriffen in die
+Datenbank), hilft nur der Weg über die Datenbank, nicht über die
+Oberfläche. Ein bestehendes Konto bekommt die Gruppe so zurück:
+
+```sql
+INSERT IGNORE INTO user_groups (user_id, group_id)
+SELECT u.id, g.id FROM users u JOIN `groups` g ON g.slug = 'admin'
+WHERE u.username = 'KONTONAME' AND u.deleted_at IS NULL;
+```
+
+Liegt das Konto im Papierkorb oder ist es gesperrt, vorher (wie die
+Reaktivierung in `DormantAccountService`):
+
+```sql
+UPDATE users SET deleted_at = NULL, deactivated_at = NULL,
+       deactivated_reason = NULL, unprotected_since = NULL
+WHERE username = 'KONTONAME';
+```
+
+Im Docker-Betrieb läuft beides im Datenbank-Container
+(`docker compose exec db mariadb -u root -p <DB_NAME>`). Den Merker zu löschen,
+um `/setup` wieder zu öffnen, ist kein Rückweg: Ohne Admin-Konto stünde der
+Assistent dann jedem Besucher offen, samt Überschreiben der Datenbank.
+
 **Lesen ist nicht Intern lesen** (Audit M10/M13). `view` an Pferden und
 Kontakten öffnet in der Verwaltung nur den veröffentlichten Bestand – ohne
 E-Mail, Telefon, Mobil, Straße, PLZ, Freitext-Anschrift, Ansprechpartner und
@@ -470,7 +504,7 @@ inzwischen neu erzeugten Codesatz, und der gespeicherte Zeitschlitz kann nur
 steigen.
 
 **Typen** (Spalte `login_attempts.type`, `VARCHAR(20)`): `login`, `login_ip`,
-`login_net`, `login_konto`, `2fa`, `2fa_email_send`, `backup`,
+`login_net`, `login_konto`, `login_entsperrmail`, `2fa`, `2fa_email_send`, `backup`,
 `force_pw_change`, `password_reset`, `password_reset_to`, `registration`,
 `verify_resend`, `dsgvo_attempt`, `dsgvo_request`, `profile_*`. Längere oder
 leere Typen lösen eine `InvalidArgumentException` aus
@@ -501,19 +535,43 @@ Der Login nutzt mehrere getrennte Zähler (#115):
   Fehlversuchen gegen dasselbe Konto in 15 Minuten, gleich von welchen
   Adressen, verlangt die Anmeldung zusätzlich die Spam-Schutz-Abfrage
   (Captcha-Kontext „Anmeldung“, `login`). Ohne gelöste Abfrage wird das
-  Passwort gar nicht erst geprüft. Gesperrt wird das Konto nie – mit gelöster
-  Abfrage kommt der Besitzer jederzeit hinein, der Schutz aus #115 bleibt.
+  Passwort gar nicht erst geprüft. Gesperrt wird das Konto nie – der Besitzer
+  kommt jederzeit hinein, der Schutz aus #115 bleibt: ohne hinterlegte Adresse
+  mit gelöster Abfrage, sonst mit dem Entsperrlink (nächster Punkt).
   Unbekannte Kennungen werden genauso behandelt, die Bremse verrät also
   nicht, ob es ein Konto gibt. Eine erfolgreiche Anmeldung leert diesen
   Zähler bewusst nicht, sonst setzte jeder Login des Opfers das Budget des
   Angreifers zurück. Ein einzelnes /64 erreicht die Schwelle nie, weil der
   Konto|IP-Zähler vorher sperrt.
+- **Entsperrlink statt Rechenaufgabe** (`App\Security\Entsperrlink`,
+  Tiefenaudit T23): Die Rechenaufgabe löst auch ein Skript. Greift die Bremse
+  bei einem Konto mit bestätigter E-Mail-Adresse, wird das Passwort deshalb
+  erst nach dem Öffnen eines Links aus einer Mail geprüft. Der Link
+  (`/login/entsperren`) meldet niemanden an, er nimmt nur die Bremse für
+  dieses Konto in diesem Browser eine Stunde lang weg; Passwort, zweiter
+  Faktor und Konto|IP-Zähler bleiben.
+  - Er ist signiert statt gespeichert (HMAC mit dem `APP_KEY` über Konto,
+    Ablauf, `session_version`, Adresse), gilt 24 Stunden und wird durch einen
+    Passwort- oder Adresswechsel wertlos. Mehrfach verwendbar mit Absicht:
+    Mailscanner öffnen Links vor dem Empfänger.
+  - Höchstens drei Mails je Konto in 24 Stunden (`login_entsperrmail`). Weil
+    der Link genauso lange gilt, hat der Besitzer immer einen gültigen. Auch
+    „Passwort vergessen“ gibt den Browser frei.
+  - Kein Orakel: Die Rechenaufgabe steht weiter bei allen davor, und unter der
+    Bremse lautet die Antwort für falsches Passwort, unbekannte Kennung und
+    fehlenden Link gleich. Braucht der Mailversand länger als eine Sekunde,
+    ist er an der Uhr messbar – dieselbe Grenze wie bei „Passwort vergessen“.
+  - Bei der Rechenaufgabe bleibt es ohne (bestätigte) Adresse, ohne
+    eingerichteten Mailversand oder feste Stamm-URL und wenn der Versand
+    scheitert. Eine **falsch eingetragene** Adresse erkennt die App nicht:
+    Dann hilft die Verwaltung, indem sie die Adresse berichtigt.
 
 **Restrisiko und Empfehlung.** Wer ein /48 hat, verteilt seine Versuche auf
-viele /64; danach bremsen nur noch `login_net` und die kontoweite Abfrage.
-Die eingebaute Rechenaufgabe lässt sich per Skript lösen und kostet dann nur
-einen GET, 3 Sekunden Wartezeit und eine eigene Sitzung je Versuch. Für den
-Kontext „Anmeldung“ empfiehlt sich deshalb ein Proof-of-Work-Anbieter
+viele /64; danach bremsen nur noch `login_net` und die kontoweite Bremse. Bis
+zu ihrer Schwelle bleiben je Konto zehn Versuche in 15 Minuten. Für Konten
+ohne Adresse gilt weiter: Die eingebaute Rechenaufgabe lässt sich per Skript
+lösen und kostet dann nur einen GET, 3 Sekunden Wartezeit und eine eigene
+Sitzung je Versuch. Für den Kontext „Anmeldung“ empfiehlt sich deshalb ein Proof-of-Work-Anbieter
 (Addon `captcha-altcha`, *Systemeinstellungen → Spam-Schutz je Formular*).
 Ein Angreifer kann einem Opfer die Zusatzabfrage mit Fehlversuchen von drei
 Anschlüssen dauerhaft aufzwingen – lästig, aber keine Sperre.
@@ -556,6 +614,32 @@ entfällt dann. Backup-Codes
 Passwörter) und beim Verbrauch aus dem Array entfernt – atomar, siehe
 „Brute-Force-Schutz“ (Audit N43). Sie sind also Single-Use und selbst bei
 DB-Zugriff nicht im Klartext einsehbar.
+
+### Externe Sicherungen (`src/Security/BackupKrypto.php`)
+
+Ein Dump trägt Passwort-Hashes, Adressen und das Protokoll und liegt bei einem
+Dritten. Mit gesetztem `BACKUP_KEY` geht deshalb jede Sicherung verschlüsselt
+hinaus (Tiefenaudit T22): Blöcke aus libsodiums `secretstream`
+(XChaCha20-Poly1305), die veränderte, vertauschte und abgeschnittene Dateien
+beim Öffnen auffallen lassen. Die Objekte heißen dann `….enc`.
+
+- **Eigener Schlüssel, nicht der `APP_KEY`**: mindestens 32 Zeichen, erzeugt
+  wie der `APP_KEY`. Er gehört zusätzlich an einen Ort außerhalb des Servers –
+  ohne ihn ist jede damit geschriebene Sicherung unbrauchbar. Beim Wechsel den
+  alten aufheben, bis die letzte Sicherung damit ausgelaufen ist.
+- **Ohne `BACKUP_KEY`** bleibt alles wie bisher, `/admin/backups` warnt.
+- **Zu kurz, gleich dem `APP_KEY` oder PHP ohne `sodium`**: Der Lauf scheitert
+  mit einer Meldung. Auf Klartext fällt er nie zurück. Das gilt auch für die
+  Pflichtsicherung vor einem Update.
+- **Öffnen** – ohne Datenbank und Konfiguration, auch auf einem anderen
+  Rechner mit PHP und `sodium`:
+
+  ```bash
+  php database/backup-entschluesseln.php backup-….sql.gz.enc
+  ```
+
+  Das Skript fragt nach dem Schlüssel, wenn `BACKUP_KEY` nicht in der Umgebung
+  steht, und überschreibt nichts.
 
 ## Reverse-Proxy- & Client-IP-Erkennung (`src/Security/ClientIp.php`)
 
@@ -668,13 +752,19 @@ schlägt das DB-Insert fehl (z. B.
 Tabelle noch nicht vorhanden), wird stattdessen nach `storage/logs/audit_errors.log`
 geschrieben (mit automatischer Rotation bei > 5 MB oder > 30 Tagen).
 
+**IP-Adressen nur 90 Tage** (Tiefenaudit T21). Die tägliche Aufgabe
+`audit_logs.ip_cleanup` leert `ip_address` in allen älteren Einträgen
+(`AuditLogger::IP_AUFBEWAHRUNG_TAGE`, Art. 5 Abs. 1 lit. e DSGVO); wer, wann und
+was bleiben stehen. Sie läuft nur mit eingerichtetem Cron. Bereits erstellte
+Sicherungen erreicht sie nicht.
+
 **Kontakte nur mit Kennung** (Audit N45). Anlegen, Ändern, Papierkorb und
 Zusammenführen von Kontakten protokollieren nur `Kontakt ID {id}` bzw.
 `Quelle ID {a} -> Ziel ID {b}`, Dubletten-Entscheidungen nur „(Notiz
 hinterlegt)“. Über „Anonymisierte Person (#id)“ ließe sich ein anonymisierter
 Datensatz sonst anhand älterer Einträge wieder zuordnen.
 
-**Ausnahme vom Append-only-Prinzip: DSGVO-Pseudonymisierung** (Entscheidung
+**Weitere Ausnahme vom Append-only-Prinzip: DSGVO-Pseudonymisierung** (Entscheidung
 D18). Beim Anonymisieren oder Löschen eines Kontakts über `/admin/gdpr`
 ersetzt der Kern Namens- und Notizteile der ID-verankerten Einträge zu diesem
 Kontakt durch `[DSGVO entfernt]` (Formate siehe

@@ -211,4 +211,45 @@ class UpdateInPlaceDisabledTest extends FunctionalTestCase {
         $this->assertStringContainsString('Admin Dashboard', $page->body, 'Der Nicht-Admin muss das Dashboard selbst sehen');
         $this->assertStringNotContainsString(self::ABLAGE_HINWEIS, $page->body);
     }
+
+    /**
+     * Der Rückweg eines unterbrochenen Updates ist Code aus var/ - und var/
+     * ist im Container für den Web-Prozess beschreibbar. Mit
+     * UPDATE_IN_PLACE=0 lädt public/index.php ihn deshalb nicht: Eine
+     * Schreiblücke unter var/ darf keine dauerhafte Codeausführung werden.
+     * Gegenprobe am geteilten Server (In-Place an): Dort greift derselbe
+     * Rückweg, die Probe ist also echt.
+     */
+    public function testRueckwegAusVarWirdOhneInPlaceNichtGeladen(): void {
+        // Vorher provisionieren: Solange das Journal liegt, antwortet der
+        // geteilte Server mit 503.
+        $this->authenticatedClient();
+
+        $wurzel = dirname(__DIR__, 2);
+        $verzeichnis = $wurzel . '/var/update-journal';
+        $probe = $wurzel . '/var/rueckweg-probe.txt';
+        $this->assertDirectoryDoesNotExist($verzeichnis, 'Vorbedingung: kein Update-Journal.');
+
+        mkdir($verzeichnis, 0700, true);
+        file_put_contents($verzeichnis . '/journal.jsonl', json_encode(['art' => 'kopf', 'format' => 1]) . "\n");
+        file_put_contents(
+            $verzeichnis . '/rueckweg.php',
+            '<?php return static function (string $wurzel): string { '
+            . 'file_put_contents($wurzel . "/var/rueckweg-probe.txt", "geladen"); return "belegt"; };'
+        );
+        try {
+            $container = (new HttpClient(self::$app->baseUrl()))->get('/');
+            $this->assertNotSame(503, $container->statusCode, "Body: {$container->body}");
+            $this->assertFileDoesNotExist($probe, 'Mit UPDATE_IN_PLACE=0 darf kein Code aus var/ laufen.');
+
+            $geteilt = $this->newClient()->get('/');
+            $this->assertSame(503, $geteilt->statusCode, 'Gegenprobe: Mit In-Place-Update greift der Rückweg.');
+            $this->assertFileExists($probe);
+        } finally {
+            @unlink($verzeichnis . '/journal.jsonl');
+            @unlink($verzeichnis . '/rueckweg.php');
+            @rmdir($verzeichnis);
+            @unlink($probe);
+        }
+    }
 }

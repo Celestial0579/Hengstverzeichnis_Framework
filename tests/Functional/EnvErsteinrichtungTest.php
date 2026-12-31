@@ -95,6 +95,14 @@ class EnvErsteinrichtungTest extends FunctionalTestCase {
         return new HttpClient($server->baseUrl());
     }
 
+    /** Wert des Merkers "Einrichtung abgeschlossen" in der Wegwerf-DB, null = nicht gesetzt. */
+    private static function merker(): ?string {
+        $stmt = self::serverPdo()->prepare('SELECT setting_value FROM `' . self::dbGueltig() . '`.settings WHERE setting_key = ?');
+        $stmt->execute([\App\Controllers\SetupController::SETUP_MERKER]);
+        $wert = $stmt->fetchColumn();
+        return $wert === false ? null : (string)$wert;
+    }
+
     public function testAnonymerErstaufrufBekommtKeineAdminSitzung(): void {
         $besucher = $this->client(self::$gueltig);
 
@@ -102,6 +110,12 @@ class EnvErsteinrichtungTest extends FunctionalTestCase {
 
         $setup = $besucher->get('/setup');
         $this->assertSame('/login?success=setup_completed', $setup->location(), "Body: {$setup->body}");
+
+        // Den Merker muss die Ersteinrichtung selbst setzen. Geprüft wird
+        // VOR dem nächsten Request: Jeder weitere Aufruf liefe durch
+        // needsSetup(), und das holt den Merker nach, sobald ein Admin-Konto
+        // da ist - ein fehlender Merker aus provision() fiele dann nicht auf.
+        $this->assertSame('1', self::merker(), 'Die Ersteinrichtung muss den Merker setzen.');
         $this->assertStringContainsString('Ersteinrichtung ist abgeschlossen', $besucher->get('/login?success=setup_completed')->body);
 
         // Der Kern von H2: Dieselbe Sitzung kommt ohne Passwort nicht an die
@@ -165,6 +179,43 @@ class EnvErsteinrichtungTest extends FunctionalTestCase {
         ]);
         $this->assertSame(302, $aktivieren->statusCode, "Body: {$aktivieren->body}");
         $this->assertSame(200, $betreiber->get('/admin')->statusCode);
+    }
+
+    /**
+     * Ist kein Admin-Konto mehr übrig - etwa weil sich zwei Admins im selben
+     * Moment gegenseitig gelöscht haben -, darf /setup NICHT wieder offen
+     * sein. Früher hielt sich die Instanz dann für neu, und ein anonymer
+     * Besucher kam an den Assistenten samt DROP DATABASE. Der Merker
+     * "Einrichtung abgeschlossen" hält sie geschlossen.
+     */
+    #[\PHPUnit\Framework\Attributes\Depends('testBetreiberRichtetMitAdminPasswordEin')]
+    public function testOhneAdminKontoBleibtDieEinrichtungGeschlossen(): void {
+        $pdo = self::serverPdo();
+        $db = self::dbGueltig();
+
+        // Gesetzt hat ihn provision() (testAnonymerErstaufrufBekommtKeineAdminSitzung).
+        $this->assertSame('1', self::merker());
+
+        $pdo->exec("UPDATE `{$db}`.users SET deleted_at = NOW()");
+        try {
+            $besucher = $this->client(self::$gueltig);
+            $this->assertNotSame('/setup', $besucher->get('/')->location());
+            $this->assertSame('/login', $besucher->get('/setup')->location());
+            $post = $besucher->post('/setup', [
+                'username' => 'eindringling',
+                'email' => 'eindringling@example.com',
+                'password' => 'Eindringling-123!',
+                'password_confirm' => 'Eindringling-123!',
+                'overwrite_db' => '1',
+            ]);
+            $this->assertSame('/login', $post->location(), "Body: {$post->body}");
+            $this->assertSame(
+                0,
+                (int)$pdo->query("SELECT COUNT(*) FROM `{$db}`.users WHERE username = 'eindringling'")->fetchColumn()
+            );
+        } finally {
+            $pdo->exec("UPDATE `{$db}`.users SET deleted_at = NULL");
+        }
     }
 
     public function testUngueltigeAdminVariablenOeffnenKeinFormular(): void {

@@ -42,8 +42,9 @@ class ApiHorseDetailController extends JsonApiController {
      */
     public function media(int $id): void {
         $this->requireVisibleHorse($id);
+        $gast = $this->apiKey === null;
 
-        $this->respondJson(['data' => array_map(static function (array $medium): array {
+        $this->respondJson(['data' => array_map(static function (array $medium) use ($gast): array {
             $istBild = $medium['type'] === 'image';
             $adresse = static fn(?string $groesse): ?string => $istBild
                 ? MediaUrl::horseMediaImage((int)$medium['id'], $groesse, $medium['file_name'])
@@ -53,7 +54,8 @@ class ApiHorseDetailController extends JsonApiController {
                 'id' => (int)$medium['id'],
                 'type' => $medium['type'],
                 'is_main' => (bool)$medium['is_main'],
-                'caption' => $medium['caption'],
+                // Die Pferdeseite zeigt das Hauptbild ohne Bildunterschrift.
+                'caption' => $gast && $medium['is_main'] ? null : $medium['caption'],
                 'image_url' => $adresse(null),
                 'thumb_url' => $adresse('thumb'),
                 'card_url' => $adresse('card'),
@@ -118,7 +120,8 @@ class ApiHorseDetailController extends JsonApiController {
                 'name' => $name,
                 'from_year' => $jahr($zeile['from_year']),
                 'until_year' => $jahr($zeile['until_year']),
-                'origin_country' => $herkunft,
+                // Die Seite nennt die Herkunft nur, wenn sonst nichts dasteht.
+                'origin_country' => $name === null && $station === null ? $herkunft : null,
                 'station_id' => $zeile['station_id'] !== null ? (int)$zeile['station_id'] : null,
                 'station_name' => $station,
             ];

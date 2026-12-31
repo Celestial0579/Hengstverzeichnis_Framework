@@ -131,6 +131,56 @@ class ApiGuestTest extends FunctionalTestCase {
         }
     }
 
+    /** Angaben, die Pferde- und Kontaktseite weglassen, fehlen auch hier. */
+    public function testNichtsWasDieSeitenWeglassen(): void {
+        $u = substr(uniqid(), -9);
+        $db = Database::getInstance();
+        $pferd = $this->pferd("Pferd {$u}");
+        $db->prepare('UPDATE horses SET foreign_ueln = ? WHERE id = ?')->execute(["ALT{$u}", $pferd]);
+        $nummer = $db->prepare('INSERT INTO horse_registrations (horse_id, registration_number, sort_order) VALUES (?, ?, ?)');
+        $nummer->execute([$pferd, "ZWEI{$u}", 2]);
+        $nummer->execute([$pferd, "EINS{$u}", 1]);
+        $db->prepare("INSERT INTO horse_media (horse_id, type, file_name, caption, is_main) VALUES
+                      (?, 'image', '/uploads/horses/a.jpg', ?, 1), (?, 'image', '/uploads/horses/b.jpg', ?, 0)")
+            ->execute([$pferd, "Haupttext {$u}", $pferd, "Nebentext {$u}"]);
+        $geheim = $this->kontakt("Geheim {$u}", 0, 0);
+        $station = $this->kontakt("Station {$u}", 1, 1);
+        $db->prepare("UPDATE contacts SET street = 'Neuer Weg', address = ? WHERE id = ?")->execute(["Altanschrift {$u}", $station]);
+        $nurText = $this->kontakt("Nurtext {$u}", 1, 1);
+        $db->prepare('UPDATE contacts SET address = ? WHERE id = ?')->execute(["Freitext {$u}", $nurText]);
+        $zeile = $db->prepare("INSERT INTO horse_persons (horse_id, role, contact_id, station_contact_id, origin_country) VALUES (?, 'owner', ?, ?, ?)");
+        $zeile->execute([$pferd, $geheim, $station, "Land {$u}"]);
+        $zeile->execute([$pferd, null, null, "Allein {$u}"]);
+
+        // Vater verknüpft, aber unveröffentlicht; die Mutter gibt es nur als Text.
+        $db->prepare('UPDATE horses SET sire_id = ?, sire_name = ?, dam_name = ? WHERE id = ?')
+            ->execute([$this->pferd("Entwurf {$u}", 0), "Vatertext {$u}", "Muttertext {$u}", $pferd]);
+
+        $gast = $this->newClient();
+        $web = $gast->get("/horse?id={$pferd}")->body . $gast->get("/kontakt?id={$station}")->body . $gast->get("/kontakt?id={$nurText}")->body;
+        $api = '';
+        foreach (["horses/{$pferd}", "horses?q_name={$u}", "horses/{$pferd}/media", "horses/{$pferd}/pedigree", "horses/{$pferd}/contacts", "contacts/{$station}", "contacts/{$nurText}"] as $teil) {
+            $antwort = $gast->get("/api/v1/{$teil}");
+            $this->assertSame(200, $antwort->statusCode, $teil);
+            $api .= $antwort->body;
+        }
+        foreach (["ALT{$u}", "Haupttext {$u}", "Land {$u}", "Altanschrift {$u}", "Entwurf {$u}", "Vatertext {$u}"] as $weg) {
+            $this->assertStringNotContainsString($weg, $web);
+            $this->assertStringNotContainsString($weg, $api);
+        }
+        foreach (["EINS{$u}", "ZWEI{$u}", "Nebentext {$u}", "Allein {$u}", "Freitext {$u}", 'Neuer Weg', "Muttertext {$u}"] as $da) {
+            $this->assertStringContainsString($da, $web);
+            $this->assertStringContainsString($da, $api);
+        }
+        $daten = self::kurz($gast->get("/api/v1/horses/{$pferd}"))[1];
+        $this->assertSame(["EINS{$u} / ZWEI{$u}", null], [$daten['foreign_ueln'], $daten['sire']]);
+
+        // Mit Schlüssel bleiben die Felder, wie sie waren.
+        $schluessel = $this->bearer($this->createApiKey($this->authenticatedClient(), "ApiGuestTest Seiten {$u}", ['horses.view']));
+        $daten = self::kurz($gast->get("/api/v1/horses/{$pferd}", $schluessel))[1];
+        $this->assertSame(["ALT{$u}", ['id' => null, 'name' => "Vatertext {$u}", 'ueln' => null]], [$daten['foreign_ueln'], $daten['sire']]);
+    }
+
     public function testGastzugriffAus(): void {
         $u = substr(uniqid(), -9);
         $pferd = $this->pferd("Aus {$u}");

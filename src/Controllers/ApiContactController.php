@@ -121,7 +121,14 @@ class ApiContactController extends JsonApiController {
         if ($kontakt['contact_public'] || $this->apiCanExplicitly('contacts', 'internal')) {
             $stmt = $db->prepare('SELECT ' . implode(', ', ContactController::RELEASE_GATED_FIELDS) . " {$bedingung}");
             $stmt->execute([$id]);
-            $kontakt['details'] = $stmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+            $details = $stmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+            // Wie auf der Kontaktseite: Die alte Freitext-Anschrift gilt nur,
+            // solange die Einzelfelder leer sind. Sonst wäre sie womöglich überholt.
+            if ($details !== null && !$this->apiCanExplicitly('contacts', 'internal')
+                && trim($details['street'] . $details['house_number'] . $details['postal_code']) !== '') {
+                $details['address'] = null;
+            }
+            $kontakt['details'] = $details;
         }
 
         return $kontakt;

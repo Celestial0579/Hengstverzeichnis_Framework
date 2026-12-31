@@ -12,6 +12,8 @@ use PHPUnit\Framework\TestCase;
 /** Die Bremse für Abrufe ohne Schlüssel: Grenze, Wartezeit, getrennte Anschlüsse, Aufräumen. */
 class GuestLimitTest extends TestCase {
 
+    use ParalleleArbeiter;
+
     private ?string $adresse = null;
 
     /** Die Tabelle kommt hier aus dem Migrationsschritt, wie bei einem Update. */
@@ -72,5 +74,19 @@ class GuestLimitTest extends TestCase {
         $zeilen = Database::getInstance()->query('SELECT client, window_start, hits FROM api_guest_requests')->fetchAll(PDO::FETCH_NUM);
         $this->assertCount(1, $zeilen, 'Von der alten Minute bleibt keine Adresse stehen.');
         $this->assertSame(['2001:db8:1:2::/64', $minute + 60, 1], [$zeilen[0][0], (int)$zeilen[0][1], (int)$zeilen[0][2]]);
+    }
+
+    /** 16 Verbindungen zugleich: Genau GRENZE Abrufe kommen durch, auch wenn alte Zeilen dabei wegfallen. */
+    public function testGrenzeHaeltBeiGleichzeitigenAbrufen(): void {
+        $db = Database::getInstance();
+        foreach ([1_800_000_000, 1_800_000_060, 1_800_000_120] as $minute) {
+            $ausgaben = $this->parallelAusfuehren(array_fill(0, 16, ['gastlimit', '192.0.2.7', (string)($minute + 15), '20']));
+            $durch = array_map(static fn(string $a): int => preg_match('/^ERGEBNIS=(\d+)$/m', $a, $m) === 1 ? (int)$m[1] : -1000, $ausgaben);
+            $this->assertSame(GuestLimit::GRENZE, array_sum($durch), implode(' ', $durch));
+            $this->assertSame([[$minute, 320]], array_map(
+                static fn(array $z): array => [(int)$z[0], (int)$z[1]],
+                $db->query('SELECT window_start, hits FROM api_guest_requests')->fetchAll(PDO::FETCH_NUM)
+            ), 'jeder Abruf gezählt, alte Minute weg');
+        }
     }
 }

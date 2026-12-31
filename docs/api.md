@@ -166,6 +166,11 @@ Besuchern ohne Anmeldung zeigt. Eine App kann also ohne Anmeldung starten.
   ist nur nach Anmeldung einsehbar.“
 - **Private Kontaktdaten** gibt es ohne Schlüssel nie, nur Angaben, deren
   Veröffentlichung der Kontakt zugestimmt hat.
+- **Vier Felder folgen ohne Schlüssel der Website:** `foreign_ueln` nennt die
+  weiteren Lebensnummern aus `registrations`, falls es welche gibt. `caption`
+  ist beim Hauptbild `null`. `sire` und `dam` sind `null`, wenn der verknüpfte
+  Elternteil nicht veröffentlicht ist, auch wenn zusätzlich ein Name als Text
+  gespeichert ist.
 - **Einen Schlüssel brauchen weiter** die Liste aller Kontakte
   (`/api/v1/contacts`), die Zeitreihen und die Adressen ohne Version. Einzelne
   Kontakte erreicht die App über das Pferd.
@@ -266,11 +271,12 @@ ausdrücklichem Recht und die Zeitreihen. Im Einzelnen:
 - Dieselbe Filterung gilt für **verknüpfte** Datensätze: `breeder`/`owner`
   stammen nur aus veröffentlichten Personen; ein unveröffentlichter
   verknüpfter Elternteil fällt auf den Freitext-Namen (`sire_name`/
-  `dam_name`) zurück. Das Feld `breeding_station` ist `null`, wenn die
-  verknüpfte Deckstation unveröffentlicht oder gelöscht ist - auch dann,
-  wenn im Backend ein Name gepflegt ist (die denormalisierte Namenskopie
-  wird bewusst unterdrückt, damit sie kein Leck bildet); reiner Freitext
-  ohne Stations-Verknüpfung bleibt erhalten.
+  `dam_name`) zurück, ohne Schlüssel ist er wie auf der Pferdeseite `null`.
+  Das Feld `breeding_station` ist `null`, wenn die verknüpfte Deckstation
+  unveröffentlicht oder gelöscht ist - auch dann, wenn im Backend ein Name
+  gepflegt ist (die denormalisierte Namenskopie wird bewusst unterdrückt,
+  damit sie kein Leck bildet); reiner Freitext ohne Stations-Verknüpfung
+  bleibt erhalten.
 - **Kontaktnamen verlangen `contacts.view`** (Audit N7). `breeder`, `owner`
   und `breeding_station` sind `null`, wenn dem Schlüssel „Kontakte → Lesen“
   fehlt – beim Besitzer oder im Scope. Dieselbe Regel wie im Katalog, dort
@@ -379,6 +385,10 @@ mit `400` abgelehnt.
 lange zwischenspeichern. Die Adresse bitte unverändert übernehmen und nicht
 aus der ID nachbauen.
 
+`birth_date_precision` sagt, wie genau `birth_date` ist. Bei `year` ist nur das
+Jahr bekannt, Monat und Tag sind Platzhalter, meist der 1. Januar. Ein Programm
+zeigt dann nur das Jahr an, wie die Website. Bei `day` stimmt das ganze Datum.
+
 `sire.id` und `dam.id` führen zum Elternteil. Sie sind `null`, wenn er nur als
 Text hinterlegt oder nicht veröffentlicht ist. Bei den Adressen ohne Version
 fehlt dieses Feld.
@@ -456,7 +466,8 @@ Seite stehen:
 `role` ist `station` (aktuelle Deckstation), `breeder`, `owner` oder `keeper`.
 Mit `id` und `station_id` geht es unter `/api/v1/contacts/{id}` weiter; sie sind
 `null` bei reinem Text. Nicht veröffentlichte Kontakte fehlen ganz, Anschrift,
-Telefon und E-Mail stehen hier nie.
+Telefon und E-Mail stehen hier nie. `origin_country` nennt die Herkunft nur,
+wenn weder ein Name noch eine Station dasteht.
 
 ## `GET /api/v1/contacts`
 
@@ -475,6 +486,10 @@ Ein Kontakt mit den Feldern der Liste und zusätzlich:
 | `contact_details` | E-Mail, Telefon, Anschrift … oder `null`, siehe [Private Kontaktdaten](#private-kontaktdaten) |
 | `horses` | veröffentlichte Pferde, je Rolle (`breeder`, `owner`, `keeper`, `station`) eine Zeile, höchstens 200; `null` ohne `horses.view` |
 | `horses_truncated` | `true`, wenn es mehr als 200 sind |
+
+`contact_details.address` ist die Anschrift als alter Freitext. Sobald Straße,
+Hausnummer oder PLZ gepflegt sind, ist sie `null`, außer für Schlüssel mit
+ausdrücklichem `contacts.internal`.
 
 ## Adressen der Addons
 

@@ -36,14 +36,7 @@ final class GuestLimit {
 
         try {
             $db = Database::getInstance();
-            $stmt = $db->prepare(
-                'INSERT INTO api_guest_requests (client, window_start, hits) VALUES (?, ?, 1)
-                 ON DUPLICATE KEY UPDATE hits = hits + 1'
-            );
-            $stmt->execute([$anschluss, $beginn]);
-            $stmt = $db->prepare('SELECT hits FROM api_guest_requests WHERE client = ? AND window_start = ?');
-            $stmt->execute([$anschluss, $beginn]);
-            $anzahl = (int)$stmt->fetchColumn();
+            $anzahl = self::hochzaehlen($db, $anschluss, $beginn);
             if ($anzahl === 1) {
                 $db->prepare('DELETE FROM api_guest_requests WHERE window_start < ?')->execute([$beginn]);
             }
@@ -53,5 +46,29 @@ final class GuestLimit {
         }
 
         return $anzahl > self::GRENZE ? $beginn + self::FENSTER - $jetzt : 0;
+    }
+
+    /**
+     * Zählen und Ablesen in einer Anweisung: Gleichzeitige Anfragen bekommen
+     * so jede ihre eigene Nummer. LAST_INSERT_ID(x) merkt sich x für diese
+     * Verbindung; eine neu angelegte Zeile meldet 0, sie ist die erste.
+     */
+    private static function hochzaehlen(\PDO $db, string $anschluss, int $beginn): int {
+        $stmt = $db->prepare(
+            'INSERT INTO api_guest_requests (client, window_start, hits) VALUES (?, ?, 1)
+             ON DUPLICATE KEY UPDATE hits = LAST_INSERT_ID(hits + 1)'
+        );
+        for ($versuch = 1; ; $versuch++) {
+            try {
+                $stmt->execute([$anschluss, $beginn]);
+                return $stmt->rowCount() === 1 ? 1 : (int)$db->lastInsertId();
+            } catch (\PDOException $e) {
+                // 40001: Die Datenbank hat einen Deadlock zu Lasten dieser
+                // Anfrage aufgelöst. Ohne neuen Versuch bliebe sie ungezählt.
+                if ($e->getCode() !== '40001' || $versuch === 3) {
+                    throw $e;
+                }
+            }
+        }
     }
 }

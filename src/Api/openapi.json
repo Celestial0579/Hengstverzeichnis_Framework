@@ -1539,7 +1539,7 @@
       },
       "ParentRefV1": {
         "type": "object",
-        "description": "Vater oder Mutter, soweit öffentlich bekannt.",
+        "description": "Vater oder Mutter, soweit öffentlich bekannt. Ohne Schlüssel fehlt ein verknüpfter Elternteil ganz, solange er nicht veröffentlicht ist.",
         "required": [
           "id",
           "name",

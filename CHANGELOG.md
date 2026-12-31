@@ -31,6 +31,10 @@ Breaking Changes sind jederzeit möglich).
 
 ### Sicherheit
 
+- `/api/v1/contacts/{id}`: Die alte Freitext-Anschrift (`address`) ist `null`,
+  sobald Straße, Hausnummer oder PLZ gepflegt sind, wie auf der Kontaktseite.
+  Bisher gab die API auch eine überholte Anschrift heraus. Schlüssel mit
+  `contacts.internal` bekommen sie weiter.
 - E2E-Nachtlauf und Sicherheits-Scan: `unclecode/crawl4ai` und
   `kalilinux/kali-rolling` sind per Digest festgenagelt, ein Test prüft das für
   alle fremden Images. Der Parcours läuft nicht mehr als root und ohne

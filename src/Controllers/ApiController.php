@@ -295,11 +295,14 @@ class ApiController extends JsonApiController {
                 CASE WHEN h.breeding_station_id IS NOT NULL AND bs.id IS NULL
                      THEN NULL ELSE h.breeding_station END AS breeding_station,
                 bs.name AS station_name,
+                h.sire_id, h.dam_id,
                 sire.id AS linked_sire_id, sire.name AS linked_sire_name, sire.ueln AS linked_sire_ueln,
                 h.sire_name AS unlinked_sire_name, h.sire_ueln AS unlinked_sire_ueln,
                 dam.id AS linked_dam_id, dam.name AS linked_dam_name, dam.ueln AS linked_dam_ueln,
                 h.dam_name AS unlinked_dam_name, h.dam_ueln AS unlinked_dam_ueln,
-                hpx.breeder_name, hpx.owner_name
+                hpx.breeder_name, hpx.owner_name,
+                (SELECT GROUP_CONCAT(hr.registration_number ORDER BY hr.sort_order ASC, hr.id ASC SEPARATOR ' / ')
+                 FROM horse_registrations hr WHERE hr.horse_id = h.id) AS registration_numbers
             {$bau->joinSql()}
             {$bau->personAggregateJoin()}
             WHERE {$whereSql}
@@ -467,7 +470,17 @@ class ApiController extends JsonApiController {
      */
     private function transformV1(array $row): array {
         $pferd = $this->transform($row);
+        // Ohne Schlüssel wie im Katalog: `foreign_ueln` wird nicht mehr gepflegt
+        // und gilt nur ohne eigene Zeilen in horse_registrations.
+        if ($this->apiKey === null) {
+            $pferd['foreign_ueln'] = $row['registration_numbers'] ?: $pferd['foreign_ueln'];
+        }
         foreach (['sire', 'dam'] as $elternteil) {
+            // Verknüpft, aber nicht veröffentlicht: Die Pferdeseite nennt dann
+            // nichts, auch nicht den zusätzlich gespeicherten Text.
+            if ($this->apiKey === null && $row["{$elternteil}_id"] !== null && $row["linked_{$elternteil}_id"] === null) {
+                $pferd[$elternteil] = null;
+            }
             if ($pferd[$elternteil] !== null) {
                 $id = $row["linked_{$elternteil}_id"];
                 $pferd[$elternteil] = ['id' => $id !== null ? (int)$id : null] + $pferd[$elternteil];

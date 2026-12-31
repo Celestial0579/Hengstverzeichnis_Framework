@@ -8,6 +8,11 @@ Breaking Changes sind jederzeit möglich).
 
 ## [Unreleased]
 
+### Dokumentation
+
+- `docs/api.md`: Anleitung mit geprüftem Beispiel, wie eine neue API-Adresse
+  und ein eigenes Recht für Schlüssel dazukommen.
+
 ## [0.9.4] – 2026-12-31
 
 **Sicherheitsfreigabe zu GHSA-qc6v-rqwv-jc52.** Kein Schema-Schritt gegenüber

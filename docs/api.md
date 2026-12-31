@@ -261,18 +261,8 @@ Die Datei liegt im Quelltext unter `src/Api/openapi.json` und nennt weder Name
 noch Version der Installation; `info.version` ist die Fassung der
 Beschreibung.
 
-**Eine Adresse ändern oder ergänzen** (für Entwickler):
-
-1. Route in `public/index.php`, Controller auf Grundlage von
-   `JsonApiController`.
-2. Adresse in `src/Api/openapi.json` eintragen. Jedes Feld steht in
-   `required`; ein Feld, das nur im Code steht, meldet der Test.
-3. In `tests/Functional/ApiOpenApiTest.php` je beschriebenem Status einen
-   Abruf ergänzen.
-4. Beide Tests laufen lassen:
-   `vendor/bin/phpunit --filter 'OpenApiDateiTest|ApiOpenApiTest'`. Sie
-   schlagen fehl, wenn Route, Datei und echte Antwort nicht zusammenpassen,
-   und nennen das Feld.
+Eigene Adressen und Rechte: [Eine Adresse und ein Recht
+ergänzen](#eine-adresse-und-ein-recht-ergänzen).
 
 ## `GET /api/v1/horses`
 
@@ -566,6 +556,149 @@ längst in den Fachtabellen — eine zweite, redundante Ablage müsste befüllt,
 überwacht und aufgeräumt werden und wäre nach einem Rollback still
 unvollständig. Reicht die Tagesauflösung nicht mehr, ist das der Moment für
 einen Sammler; vorher nicht.
+
+## Eine Adresse und ein Recht ergänzen
+
+Für Entwickler. Das Beispiel ergänzt `/api/v1/horses/{id}/registrations` mit
+den weiteren Lebensnummern eines Pferds und dazu ein eigenes Recht. Diese
+Adresse gibt es nicht, sie zeigt nur den Weg. Für eine eigene Adresse die Namen
+ersetzen und die Schritte in derselben Reihenfolge gehen.
+
+Reicht ein vorhandenes Recht, etwa „Pferde → Lesen“, entfällt Schritt 1.
+
+### 1. Das Recht anlegen
+
+In `src/Permission/PermissionRegistry.php`, Bereich `horses`, unter
+`'delete' => 'Löschen',`:
+
+```php
+                'registrations' => 'Weitere Lebensnummern über die API lesen',
+```
+
+Mehr ist nicht nötig: Das Recht erscheint von selbst unter `/admin/groups` und
+unter `/api-keys`.
+
+**Vorsicht bei privaten Daten.** Administratoren haben jedes neue Recht sofort,
+und ein Schlüssel mit „Alle meine aktuellen Rechte“ bekommt es ohne Zutun mit.
+Hängen private Daten daran, in Schritt 2 statt `requirePermission()` diese
+Prüfung nehmen. Sie verlangt, dass das Recht beim Anlegen des Schlüssels
+einzeln angehakt wurde:
+
+```php
+        if (!$this->apiCanExplicitly('horses', 'registrations')) {
+            $this->respondJson(['error' => 'forbidden', 'message' => 'Dem Schlüssel fehlt ein einzeln angehaktes Recht.'], 403);
+        }
+```
+
+### 2. Die Antwort schreiben
+
+In `src/Controllers/ApiHorseDetailController.php` hinter die Methode `media()`:
+
+```php
+    /** GET /api/v1/horses/{id}/registrations - weitere Lebensnummern. */
+    public function registrations(int $id): void {
+        $this->requireApiKey();
+        $this->requirePermission('horses', 'registrations');
+        $this->requireVisibleHorse($id);
+
+        $stmt = Database::getInstance()->prepare(
+            'SELECT registration_number FROM horse_registrations WHERE horse_id = ? ORDER BY sort_order, id'
+        );
+        $stmt->execute([$id]);
+        $this->respondJson(['data' => $stmt->fetchAll(\PDO::FETCH_COLUMN)]);
+    }
+
+```
+
+Erst der Schlüssel, dann das Recht, dann die Datenbank: So verrät die Absage
+nicht, ob es das Pferd gibt. Spalten immer einzeln nennen, nie `SELECT *`.
+
+### 3. Die Adresse eintragen
+
+In `public/index.php` unter die Zeile mit `/api/v1/horses/{id}/media`:
+
+```php
+$router->get('/api/v1/horses/{id}/registrations', [App\Controllers\ApiHorseDetailController::class, 'registrations']);
+```
+
+### 4. Die Beschreibung ergänzen
+
+In `src/Api/openapi.json` den ganzen Block `"/api/v1/horses/{id}/media"`
+kopieren, darunter einfügen und in der Kopie ändern:
+
+| Stelle | Neuer Wert |
+|---|---|
+| Adresse | `/api/v1/horses/{id}/registrations` |
+| `operationId` | `listHorseRegistrationsV1` |
+| `summary` | `Weitere Lebensnummern eines Pferds` |
+| `description` | `Nötige Rechte des Schlüssels: horses.view und horses.registrations.` |
+| `description` unter `200` | `Die Lebensnummern.` |
+| `items` unter `200` | `{ "type": "string" }` |
+
+Liefert eine Adresse Objekte statt Text, gehören deren Felder nach
+`components/schemas`, und jedes Feld steht dort auch in `required`.
+
+### 5. Den Test ergänzen
+
+In `tests/Functional/ApiOpenApiTest.php` unter die letzte Zeile mit
+`/api/v1/horses/{id}/media`, je beschriebenem Status ein Abruf:
+
+```php
+            ['/api/v1/horses/{id}/registrations', $pferd, $voll, 200],
+            ['/api/v1/horses/{id}/registrations', $pferd, $eng, 403],
+            ['/api/v1/horses/{id}/registrations', 2000000000, $voll, 404],
+            ['/api/v1/horses/{id}/registrations', $pferd, null, 401],
+```
+
+`$voll` ist ein Schlüssel mit allen Rechten des Administrators, `$eng` hat nur
+„Pferde → Lesen“. Mit der Prüfung für private Daten aus Schritt 1 bekommt auch
+`$voll` ein `403`; dann einen dritten Schlüssel anlegen, bei dem das Recht
+einzeln genannt ist.
+
+Damit die Liste im Test nicht leer ist, in `bestandAnlegen()` über das
+`return`:
+
+```php
+        $db->prepare("INSERT INTO horse_registrations (horse_id, registration_number) VALUES (?, 'WEITERE-1')")->execute([$kind]);
+
+```
+
+### 6. Prüfen
+
+```bash
+vendor/bin/phpunit --filter 'OpenApiDateiTest|ApiOpenApiTest'
+```
+
+Was dafür einzurichten ist, steht unter
+[Tests](development.md#tests). Ohne eigene Testumgebung den Zweig hochladen und
+einen Pull Request öffnen: GitHub führt dieselben Tests aus.
+
+| Meldung | Ursache |
+|---|---|
+| `testRoutenUndDateiNennenDieselbenAdressen` | Schritt 3 oder 4 fehlt, oder die Adressen sind verschieden geschrieben |
+| `Jede beschriebene Antwort muss hier einmal echt abgerufen werden` | In Schritt 5 fehlt ein Status |
+| `… weicht von src/Api/openapi.json ab` | Antwort und Datei passen nicht zusammen, das Feld steht dabei |
+| `200` statt `403` | In Schritt 2 fehlt die Rechteprüfung |
+
+Zum Schluss die Adresse oben in die Tabelle dieser Seite und eine Zeile ins
+`CHANGELOG.md` eintragen.
+
+### 7. Das Recht vergeben
+
+Nach dem Update der Installation:
+
+1. Als Administrator `/admin/groups` öffnen, bei der Gruppe das neue Recht
+   anhaken und speichern. Administratoren haben es schon.
+2. Der Benutzer legt unter `/api-keys` einen **neuen** Schlüssel mit **Nur
+   ausgewählte Rechte** an und hakt „Pferde → Lesen“ und das neue Recht an. Die
+   Rechte eines vorhandenen Schlüssels lassen sich nicht ändern.
+3. Mit dem neuen Schlüssel abrufen, wie unter
+   [Schritt für Schritt ausprobieren](#schritt-für-schritt-ausprobieren). Ein
+   Schlüssel ohne das Recht muss `403` bekommen.
+4. Alten Schlüssel widerrufen, wenn ihn niemand mehr braucht.
+
+Zurücknehmen: Haken bei der Gruppe entfernen. Das wirkt sofort auch für
+Schlüssel, die es schon gibt.
 
 ## Was es noch nicht gibt
 

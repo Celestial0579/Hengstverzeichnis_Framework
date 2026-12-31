@@ -383,20 +383,14 @@ class HorseController extends BaseController {
         $db = Database::getInstance();
         $allHorses = $this->parentOptions($db);
 
-        // EINE Auswahlliste für BEIDE Steckplätze der Verlaufszeile (#336).
-        // Vorher kamen sie aus zwei Tabellen, und wer einen Hof anlegte, musste
-        // vorab entscheiden, ob er "Person" oder "Deckstation" ist - genau die
-        // Frage, die #336 abgeschafft hat. Die Steckplätze selbst bleiben
-        // getrennt (wer / wo, siehe Tabellenkommentar zu horse_persons),
-        // deshalb nur eine Liste, aber weiterhin zwei Felder.
-        $stmt = $db->query("SELECT id, name FROM contacts WHERE deleted_at IS NULL ORDER BY name ASC");
-        $allContacts = $stmt->fetchAll();
+        // Kontakte werden nicht geladen: Beide Steckplätze der Verlaufszeile
+        // (#336: wer / wo, aus derselben Tabelle) suchen gedeckelt über
+        // /admin/horses/contact-search.
 
         $this->render('admin_horse_form', [
             'title' => 'Neues Pferd anlegen',
             'horse' => null,
             'allHorses' => $allHorses,
-            'allContacts' => $allContacts,
             'horsePersons' => [],
             'horseRegistrations' => [],
             'canPublish' => $this->hasPermission('horses', 'publish')
@@ -623,17 +617,14 @@ class HorseController extends BaseController {
             $horse['dam_id'] ?? null,
         ]);
 
-        // Eine Liste für beide Steckplätze (#336) - Begründung siehe create().
-        $stmt = $db->query("SELECT id, name FROM contacts WHERE deleted_at IS NULL ORDER BY name ASC");
-        $allContacts = $stmt->fetchAll();
-
         // Beide Steckplätze holen ihren Namen jetzt aus derselben Tabelle
         // (#336), bleiben aber zwei getrennte JOINs: Eine Zeile kann eine
         // Person UND eine Deckstation nennen, und das sind verschiedene
         // Kontakte.
         //
-        // Neu WÄHLBAR sind nur aktive Kontakte ($allContacts, auch für neue
-        // Zeilen per JS). Eine BESTEHENDE Zuordnung auf einen Kontakt im
+        // Neu WÄHLBAR sind nur aktive Kontakte (Suche, siehe create()). Der
+        // bereits gewählte kommt aus diesem JOIN und steht damit immer im
+        // Formular, egal wie groß der Bestand ist. Eine BESTEHENDE Zuordnung auf einen Kontakt im
         // Papierkorb bleibt dagegen sichtbar und erhalten (Audit M34): Früher
         // filterten beide JOINs deleted_at, die Zeile bekam keine passende
         // Option, schickte '' zurück - und jedes Speichern des Pferds löschte
@@ -683,7 +674,6 @@ class HorseController extends BaseController {
             'title' => 'Pferd bearbeiten',
             'horse' => $horse,
             'allHorses' => $allHorses,
-            'allContacts' => $allContacts,
             'horsePersons' => $horsePersons,
             'horseRegistrations' => $horseRegistrations,
             'canPublish' => $this->hasPermission('horses', 'publish'),

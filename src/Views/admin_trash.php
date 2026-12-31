@@ -4,9 +4,24 @@
  * @var array $deletedHorses
  * @var array $deletedContacts
  * @var array $deletedUsers
- * @var int $totalCount
+ * @var array<string, array{total: int, page: int, totalPages: int}> $seiten Je Bereich, Schlüssel ist sein Seiten-Parameter
+ * @var int $totalCount Alle Einträge, nicht nur die der angezeigten Seiten
  * @var bool $isAdmin
  */
+// Blätter-Leiste eines Bereichs. Die Seiten der anderen Bereiche reisen als
+// Filter mit, sonst spränge ein Klick bei den Kontakten die Pferde zurück.
+$blaettern = static function (string $pageParam, string $navLabel) use ($seiten): void {
+    $publishBase = '/admin/trash';
+    $page = $seiten[$pageParam]['page'];
+    $totalPages = $seiten[$pageParam]['totalPages'];
+    $filters = [];
+    foreach ($seiten as $parameter => $bereich) {
+        if ($parameter !== $pageParam && $bereich['page'] > 1) {
+            $filters[$parameter] = (string)$bereich['page'];
+        }
+    }
+    require __DIR__ . '/partials/admin_pagination.php';
+};
 ?>
 <div class="card">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 1rem;">
@@ -76,7 +91,7 @@
         <?php if (!empty($deletedHorses)): ?>
             <div style="margin-bottom: 2rem;">
                 <h3 style="color: var(--primary-fg); border-bottom: 2px solid var(--secondary-color); padding-bottom: 0.4rem; margin-bottom: 1rem;">
-                    🐴 Gelöschte Pferde (<?= count($deletedHorses) ?>)
+                    🐴 Gelöschte Pferde (<?= (int)$seiten['page_horses']['total'] ?>)
                 </h3>
                 <div class="tabelle-scroll">
                     <table style="width: 100%; border-collapse: collapse;">
@@ -133,6 +148,7 @@
                         </tbody>
                     </table>
                 </div>
+                <?php $blaettern('page_horses', 'Seiten der gelöschten Pferde'); ?>
             </div>
         <?php endif; ?>
 
@@ -145,7 +161,7 @@
         <?php if (!empty($deletedContacts)): ?>
             <div style="margin-bottom: 2rem;">
                 <h3 style="color: var(--primary-fg); border-bottom: 2px solid var(--secondary-color); padding-bottom: 0.4rem; margin-bottom: 1rem;">
-                    👤 Gelöschte Kontakte (<?= count($deletedContacts) ?>)
+                    👤 Gelöschte Kontakte (<?= (int)$seiten['page_contacts']['total'] ?>)
                 </h3>
                 <div class="tabelle-scroll">
                     <table style="width: 100%; border-collapse: collapse;">
@@ -192,6 +208,7 @@
                         </tbody>
                     </table>
                 </div>
+                <?php $blaettern('page_contacts', 'Seiten der gelöschten Kontakte'); ?>
             </div>
         <?php endif; ?>
 
@@ -239,6 +256,7 @@
                         </tbody>
                     </table>
                 </div>
+                <?php $blaettern('page_users', 'Seiten der gelöschten Benutzerkonten'); ?>
             </div>
         <?php endif; ?>
 

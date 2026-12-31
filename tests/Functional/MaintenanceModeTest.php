@@ -219,6 +219,7 @@ class MaintenanceModeTest extends FunctionalTestCase {
         flock($griff, LOCK_EX);
         try {
             $response = $this->newClient()->get('/');
+            $gesundheit = $this->newClient()->get('/health');
         } finally {
             flock($griff, LOCK_UN);
             fclose($griff);
@@ -226,6 +227,7 @@ class MaintenanceModeTest extends FunctionalTestCase {
 
         $this->assertSame(503, $response->statusCode);
         $this->assertNotNull($response->header('Retry-After'));
+        $this->assertSame([503, 'nicht ok'], [$gesundheit->statusCode, $gesundheit->body]);
         $this->assertSame($vorher, file_get_contents($wurzel . '/var/update-journal/journal.jsonl'));
         $this->assertSame('NEU (halb eingespielt)', file_get_contents($wurzel . '/var/abbruch-probe.txt'));
     }

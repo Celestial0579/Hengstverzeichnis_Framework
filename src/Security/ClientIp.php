@@ -145,7 +145,8 @@ class ClientIp {
         if ($trusted === null) {
             // TRUSTED_PROXIES wird in config/config.php aus der Umgebungsvariable ODER,
             // falls diese nicht gesetzt ist (z. B. auf klassischem Webhosting ohne
-            // zuverlässige Env-Var-Weitergabe), aus config/db_config.php aufgelöst.
+            // zuverlässige Env-Var-Weitergabe), aus der Tabelle `settings` aufgelöst
+            // (App\Service\GemeinsameEinstellungen). Ohne Datenbank ist sie leer.
             // Fallback auf getenv() direkt, falls die Konstante ausnahmsweise noch nicht
             // definiert ist (z. B. in CLI-Skripten ohne config.php-Bootstrap).
             $raw = defined('TRUSTED_PROXIES') ? TRUSTED_PROXIES : (getenv('TRUSTED_PROXIES') ?: '');

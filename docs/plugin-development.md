@@ -500,9 +500,9 @@ schickt es in einem Zug ab.
 Braucht das Widget eine gelockerte Content-Security-Policy (externes Skript,
 `<iframe>`), reicht es nicht, es zu rendern: Die Policy in `config/config.php`
 kennt `default-src 'self'` und kein `frame-src`, der Browser blockiert das
-Widget sonst lautlos. Die Origins gehören nach dem Muster von
-`TRACKING_DOMAINS` in `config/db_config.php` (siehe
-`SetupController::writeDbConfigValue()`).
+Widget sonst lautlos. Die Origins gehören als `captcha_domains` in
+`config/db_config.php` (siehe `SetupController::writeDbConfigValue()`) oder
+in die Umgebungsvariable `CAPTCHA_DOMAINS`.
 
 **Wichtig zu `horse.before_save`:** Da ein fehlgeschlagener Hook-Aufruf den
 Kern-Workflow nicht blockieren darf (siehe Sicherheitsmodell unten), kann
@@ -1349,12 +1349,26 @@ einen Endpunkt, der für eine Auswahlliste gedacht ist.
 | `data-geschlecht` | `stallion` · `mare` · `gelding` — für Formulare, die nur Väter oder nur Mütter anbieten |
 | `data-rolle` | `breeder` · `owner` · `keeper` — nur Pferde mit einer Zuordnung dieser Rolle |
 | `data-nur-mit-farbe` | `1` — nur Pferde mit erfasster Farbe (Farbvererbung) |
+| `data-endpunkt` | Andere Suchadresse mit derselben Antwortform, Standard `/admin/horses/search` |
+| `data-auswahl-behalten` | `1` — ein schon gewählter Eintrag bleibt beim Suchen gewählt, auch ohne Treffer; Enter schickt das Formular nicht ab |
 
 Später eingefügte Felder verdrahtet `HvPferdesuche.verdrahten(element)`.
 
 Die Datei entprellt Tastendrucke, verwirft veraltete Antworten und leert die
 Liste bei einem Fehler — **sie lässt die alte Auswahl nicht stehen**, denn eine
 Liste, die zu einem früheren Suchbegriff gehört, sieht aus wie ein Ergebnis.
+Ausnahme: `data-auswahl-behalten`.
+
+### Kontakte im Pferdeformular
+
+`GET /admin/horses/contact-search?q=<mindestens 2 Zeichen>` liefert Kontakte
+in derselben Form, höchstens 50, nur `id` und Name, ohne Papierkorb. Verlangt
+`horses.create` oder `horses.edit` — wie das Formular, das bisher alle Kontakte
+als Liste enthielt.
+
+Von Hand: im Pferdeformular mindestens zwei Buchstaben des Namens in „Kontakt
+suchen“ tippen, dann darunter den Treffer wählen. Der bisher gewählte Kontakt
+bleibt gewählt, bis ein anderer oder der leere Eintrag gewählt wird.
 
 ## Zeitgesteuerte Aufgaben (Scheduler)
 

@@ -24,13 +24,15 @@ class SetupController extends BaseController {
 
     /**
      * Schreibt einen einzelnen Schlüssel in config/db_config.php, bestehende Werte
-     * bleiben erhalten. Für sicherheitsrelevante Einstellungen (z. B. TRUSTED_PROXIES),
-     * die auch ohne Umgebungsvariablen-Unterstützung (klassisches Webhosting) über den
-     * Admin-Bereich konfigurierbar sein müssen.
+     * bleiben erhalten.
+     *
+     * Der Kern selbst ruft das nicht mehr auf, die Methode bleibt für Addons (siehe
+     * docs/plugin-development.md). Die Datei gilt nur für EIN Exemplar; was für alle
+     * gelten soll, gehört in `settings` (App\Service\GemeinsameEinstellungen).
      *
      * Lesen, Ändern und Schreiben laufen unter einer exklusiven Sperre auf
      * config/.db_config.lock (Audit N56): Zwei gleichzeitige Speichervorgänge
-     * (etwa trusted_proxies und tracking_domains aus zwei Tabs) lasen sonst
+     * (etwa zwei Einstellungen aus zwei Tabs) lasen sonst
      * denselben Stand, und der zweite überschrieb den Wert des ersten. Ist
      * die Sperrdatei nicht anlegbar, geht es ohne Sperre weiter - die
      * atomare Umbenennung schützt die Datei selbst weiterhin.

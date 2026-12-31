@@ -18,6 +18,9 @@
 //
 // Alle Felder mit der Klasse `hv-pferdesuche` werden beim Laden verdrahtet;
 // später eingefügte Felder erfasst HvPferdesuche.verdrahten(element).
+//
+// data-endpunkt sucht woanders (Kontakte im Pferdeformular),
+// data-auswahl-behalten="1" lässt einen schon gewählten Eintrag stehen.
 
 (function () {
     'use strict';
@@ -41,16 +44,29 @@
 
         var timer = null;
         var laufendeAnfrage = 0;
+        var behalten = feld.dataset.auswahlBehalten === '1';
 
         feld.addEventListener('input', function () {
             window.clearTimeout(timer);
             timer = window.setTimeout(function () { suchen(feld, ziel); }, WARTEZEIT);
         });
 
+        if (behalten) {
+            // Das Feld steht mitten in einem Formular: Enter soll suchen,
+            // nicht den halb ausgefüllten Datensatz speichern.
+            feld.addEventListener('keydown', function (ereignis) {
+                if (ereignis.key === 'Enter') {
+                    ereignis.preventDefault();
+                }
+            });
+        }
+
         function suchen(feld, ziel) {
             var begriff = feld.value.trim();
             if (begriff.length < 2) {
-                leeren(ziel);
+                // Eine noch laufende Antwort gehört nicht mehr zum Feldinhalt.
+                laufendeAnfrage++;
+                leeren(ziel, behalten);
                 return;
             }
 
@@ -73,7 +89,7 @@
             }
 
             var meine = ++laufendeAnfrage;
-            fetch(ENDPUNKT + '?' + params.toString(), {
+            fetch((feld.dataset.endpunkt || ENDPUNKT) + '?' + params.toString(), {
                 credentials: 'same-origin',
                 headers: { 'Accept': 'application/json' }
             })
@@ -88,7 +104,7 @@
                     if (meine !== laufendeAnfrage) {
                         return;
                     }
-                    fuellen(ziel, treffer);
+                    fuellen(ziel, treffer, behalten);
                 })
                 .catch(function (fehler) {
                     if (meine !== laufendeAnfrage) {
@@ -96,28 +112,32 @@
                     }
                     // Die Liste NICHT stehen lassen: Eine Auswahl, die zu einem
                     // alten Suchbegriff gehört, sieht aus wie ein Ergebnis.
-                    leeren(ziel);
+                    leeren(ziel, behalten);
                     console.warn('hv-pferdesuche: ' + fehler.message);
                 });
         }
     }
 
-    function leeren(ziel) {
-        ziel.innerHTML = '';
-        var leer = document.createElement('option');
-        leer.value = '';
-        leer.textContent = '-- kein Treffer --';
-        ziel.appendChild(leer);
+    function leeren(ziel, behalten) {
+        fuellen(ziel, [], behalten);
     }
 
-    function fuellen(ziel, treffer) {
+    function fuellen(ziel, treffer, behalten) {
+        var gewaehlt = behalten && ziel.value !== '' ? ziel.options[ziel.selectedIndex] : null;
         ziel.innerHTML = '';
         var leer = document.createElement('option');
         leer.value = '';
         leer.textContent = treffer.length ? '-- bitte wählen --' : '-- kein Treffer --';
         ziel.appendChild(leer);
+        if (gewaehlt) {
+            ziel.appendChild(gewaehlt);
+            gewaehlt.selected = true;
+        }
 
         treffer.forEach(function (t) {
+            if (gewaehlt && String(t.id) === gewaehlt.value) {
+                return;
+            }
             var option = document.createElement('option');
             option.value = t.id;
             // textContent, nicht innerHTML: Der Pferdename kommt aus der

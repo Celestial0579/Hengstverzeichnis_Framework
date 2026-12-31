@@ -30,22 +30,10 @@
         </div>
     <?php endif; ?>
 
-    <?php if (isset($_GET['error']) && $_GET['error'] === 'trusted_proxies_write_failed'): ?>
-        <div style="background-color: var(--danger-soft-bg); color: var(--danger-fg); padding: 1rem; border-radius: 4px; margin-bottom: 1rem;">
-            „Vertrauenswürdige Reverse-Proxy-IPs" konnten nicht gespeichert werden: <code>config/db_config.php</code> ist nicht beschreibbar. Bitte Schreibrechte im Ordner <code>config/</code> prüfen.
-        </div>
-    <?php endif; ?>
-
     <?php if (isset($_GET['error']) && $_GET['error'] === 'tracking_domains_invalid'): ?>
         <div style="background-color: var(--danger-soft-bg); color: var(--danger-fg); padding: 1rem; border-radius: 4px; margin-bottom: 1rem;">
             Ungültiger Eintrag bei „Tracking-Domains": <code><?= htmlspecialchars($_GET['invalid_entry'] ?? '') ?></code>.
             Bitte nur vollständige <code>https://</code>-Adressen ohne Pfad, kommagetrennt, angeben (z. B. <code>https://analytics.example.com</code>). Übrige Einstellungen wurden trotzdem gespeichert.
-        </div>
-    <?php endif; ?>
-
-    <?php if (isset($_GET['error']) && $_GET['error'] === 'tracking_domains_write_failed'): ?>
-        <div style="background-color: var(--danger-soft-bg); color: var(--danger-fg); padding: 1rem; border-radius: 4px; margin-bottom: 1rem;">
-            „Tracking-Domains" konnten nicht gespeichert werden: <code>config/db_config.php</code> ist nicht beschreibbar. Bitte Schreibrechte im Ordner <code>config/</code> prüfen.
         </div>
     <?php endif; ?>
 

@@ -40,6 +40,13 @@ if (
             http_response_code(503);
             header('Retry-After: 30');
             header('Cache-Control: no-store');
+            // Wie App\Service\Gesundheit, ebenfalls ohne Klassen.
+            if (strtok((string)($_SERVER['REQUEST_URI'] ?? ''), '?') === '/health') {
+                header('Content-Type: text/plain; charset=utf-8');
+                header('Expires: 0');
+                echo 'nicht ok';
+                exit;
+            }
             // Wie App\Api\Problem, hier ohne Klassen: Der Codebaum ist gerade
             // keiner, aus dem sich etwas laden ließe.
             if (str_starts_with((string)($_SERVER['REQUEST_URI'] ?? ''), '/api/v1/')) {
@@ -87,7 +94,21 @@ spl_autoload_register(function ($class) {
 // Und VOR config.php, weil ab hier alles verfuegbar sein soll.
 \App\Bootstrap\VendorAutoload::laden(__DIR__);
 
+// Gesundheitsseite: ohne Sitzung (HV_OHNE_SITZUNG liest config.php), ohne
+// Plugins und VOR dem Wartungs-Guard - warum der Wartungsmodus hier nicht als
+// Störung zählt, steht in App\Service\Gesundheit.
+$hvGesundheit = strtok((string)($_SERVER['REQUEST_URI'] ?? '/'), '?') === '/health';
+if ($hvGesundheit) {
+    define('HV_OHNE_SITZUNG', true);
+}
+
 require_once __DIR__ . '/../config/config.php';
+
+if ($hvGesundheit) {
+    \App\Service\Gesundheit::antworten();
+    exit;
+}
+unset($hvGesundheit);
 
 // Wartungsmodus (#232): Muss unmittelbar nach config.php stehen - also VOR
 // Plugin-Boot, Router-Aufbau und jedem Datenbank-Zugriff. Der Marker
@@ -449,6 +470,8 @@ $router->post('/admin/horses/publish', [App\Controllers\HorseController::class, 
 // Suchendpunkt fuer Pferde (#341). Sieben Addons brachten je eine eigene
 // Kopie mit; der Kern liefert jetzt eine - samt /js/horse-search.js.
 $router->get('/admin/horses/search', [App\Controllers\HorseSearchController::class, 'search']);
+// Dasselbe für die Kontakte im Pferdeformular.
+$router->get('/admin/horses/contact-search', [App\Controllers\HorseSearchController::class, 'contacts']);
 
 $router->get('/admin/matches', [App\Controllers\HorseController::class, 'matches']);
 $router->post('/admin/matches/link', [App\Controllers\HorseController::class, 'linkMatch']);

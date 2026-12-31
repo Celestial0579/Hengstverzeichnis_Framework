@@ -28,6 +28,26 @@ Breaking Changes sind jederzeit möglich).
 - `/api/v1/horses` und `/api/v1/horses/{id}`: `sire` und `dam` tragen ihre
   `id`. Das einzelne Pferd hat zusätzlich `description`, `castration_date` und
   `registrations`. Die Adressen ohne Version sind unverändert.
+- **Gesundheitsseite `/health`** für Lastverteiler und Container: `ok` (200)
+  oder `nicht ok` (503), je nachdem, ob die Datenbank antwortet. Ohne
+  Anmeldung, ohne Sitzung, ohne Einzelheiten; der Wartungsmodus zählt nicht als
+  Störung. `docker-compose.yml` nutzt sie als `healthcheck`. Eigene
+  Compose-Dateien müssen den Abschnitt selbst übernehmen.
+
+### Geändert
+
+- **Vertrauenswürdige Proxys und Tracking-Domains stehen in der Datenbank**
+  statt in `config/db_config.php`. Sie gelten damit für alle Exemplare und
+  überleben ein neues Image. Vorhandene Werte werden beim ersten Aufruf
+  übernommen, `TRUSTED_PROXIES` und `TRACKING_DOMAINS` aus der Umgebung gewinnen
+  weiter immer. Ist die Datenbank nicht erreichbar, wird keinem Proxy geglaubt.
+  **Container ohne eingebundene `db_config.php`:** Die Datei verschwindet schon
+  beim Wechsel auf dieses Image, also vor der Übernahme. Beide Werte vorher unter
+  Admin → Systemeinstellungen notieren und danach einmal neu eintragen.
+- Das Pferdeformular lädt nicht mehr alle Kontakte. Züchter, Besitzer und
+  Deckstation werden gesucht (ab 2 Zeichen, höchstens 50 Treffer), der gewählte
+  Kontakt bleibt stehen. Die Suche braucht JavaScript.
+- Der Papierkorb zeigt je Bereich 50 Einträge pro Seite.
 
 ### Sicherheit
 

@@ -47,6 +47,11 @@ class Database {
     private static ?PDO $instance = null;
 
     /**
+     * Verbindung aus vorabVerbindung(), bis getInstance() sie übernimmt.
+     */
+    private static ?PDO $vorab = null;
+
+    /**
      * Grundoptionen jeder Verbindung der Anwendung, siehe verbindungsOptionen().
      */
     private const GRUND_OPTIONEN = [
@@ -353,6 +358,25 @@ class Database {
     }
 
     /**
+     * Die geteilte Verbindung, bevor die Anwendung läuft: OHNE
+     * Schema-Migration, und ein Fehlschlag ist eine PDOException statt einer
+     * fertigen Fehlerseite. getInstance() übernimmt sie später, es bleibt bei
+     * einer Verbindung je Anfrage.
+     *
+     * Nur für config/config.php (App\Service\GemeinsameEinstellungen): Dort
+     * sind weder Wartungsmodus noch Fehlerbehandlung schon aktiv.
+     *
+     * Das kurze Zeitlimit gilt nur dem Verbindungsaufbau. Läuft es ab,
+     * versucht es getInstance() mit dem üblichen Limit noch einmal.
+     *
+     * @throws PDOException Wenn keine Verbindung zustande kommt
+     */
+    public static function vorabVerbindung(): PDO {
+        return self::$instance
+            ?? self::$vorab ??= self::verbinden(self::verbindungsOptionen([PDO::ATTR_TIMEOUT => 3]));
+    }
+
+    /**
      * Liefert die zentrale PDO-Datenbankinstanz zurück oder baut diese bei Erstaufruf auf.
      *
      * @return PDO Aktive PDO-Verbindung
@@ -366,7 +390,8 @@ class Database {
                 // darauf, dass sie mit dem Request endet (auch nach Fatal oder
                 // Kill). Eine persistente Verbindung würde Sperren über das
                 // Request-Ende hinaus halten (Audit M38).
-                self::$instance = self::verbinden(self::verbindungsOptionen());
+                self::$instance = self::$vorab ?? self::verbinden(self::verbindungsOptionen());
+                self::$vorab = null;
             } catch (PDOException $e) {
                 self::verbindungsfehler($e);
             }

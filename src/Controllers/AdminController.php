@@ -208,9 +208,9 @@ class AdminController extends BaseController {
         $trackingDomainsFromEnv = getenv('TRACKING_DOMAINS') !== false;
         $this->render('admin_system_settings', [
             'title' => 'Systemeinstellungen',
-            'trustedProxies' => $trustedProxiesFromEnv ? getenv('TRUSTED_PROXIES') : (SetupController::readDbConfig()['trusted_proxies'] ?? ''),
+            'trustedProxies' => $trustedProxiesFromEnv ? getenv('TRUSTED_PROXIES') : ($this->settings['trusted_proxies'] ?? ''),
             'trustedProxiesFromEnv' => $trustedProxiesFromEnv,
-            'trackingDomains' => $trackingDomainsFromEnv ? getenv('TRACKING_DOMAINS') : (SetupController::readDbConfig()['tracking_domains'] ?? ''),
+            'trackingDomains' => $trackingDomainsFromEnv ? getenv('TRACKING_DOMAINS') : ($this->settings['tracking_domains'] ?? ''),
             'trackingDomainsFromEnv' => $trackingDomainsFromEnv,
             'availableLocales' => \App\I18n\Translator::getAvailableLocales(),
             'registeredFeatures' => \App\Permission\FeatureRegistry::all(),
@@ -308,10 +308,8 @@ class AdminController extends BaseController {
 
             if ($trustedProxiesError === null) {
                 $normalized = implode(',', array_filter($entries, fn($e) => $e !== ''));
-                if (!SetupController::writeDbConfigValue('trusted_proxies', $normalized)) {
-                    header("Location: /admin/system-settings?error=trusted_proxies_write_failed");
-                    exit;
-                }
+                $stmt = $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES ('trusted_proxies', ?) ON DUPLICATE KEY UPDATE setting_value = ?");
+                $stmt->execute([$normalized, $normalized]);
                 \App\Service\AuditLogger::log("Trusted Proxies aktualisiert", "security", "Wert: " . ($normalized !== '' ? $normalized : '(leer)'));
             }
         }
@@ -458,10 +456,8 @@ class AdminController extends BaseController {
 
             if ($trackingDomainsError === null) {
                 $normalizedDomains = implode(',', array_filter($domainEntries, fn($e) => $e !== ''));
-                if (!SetupController::writeDbConfigValue('tracking_domains', $normalizedDomains)) {
-                    header("Location: /admin/system-settings?error=tracking_domains_write_failed");
-                    exit;
-                }
+                $stmt = $db->prepare("INSERT INTO settings (setting_key, setting_value) VALUES ('tracking_domains', ?) ON DUPLICATE KEY UPDATE setting_value = ?");
+                $stmt->execute([$normalizedDomains, $normalizedDomains]);
                 \App\Service\AuditLogger::log("Tracking-Domains aktualisiert", "security", "Wert: " . ($normalizedDomains !== '' ? $normalizedDomains : '(leer)'));
             }
         }

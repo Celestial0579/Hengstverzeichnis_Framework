@@ -223,6 +223,12 @@ class DockerImageTest extends TestCase {
         $this->assertDoesNotMatchRegularExpression('~^\s+- [\w_]+:/var/www/html/var\s*$~m', $compose, 'Kein Volume auf var/');
     }
 
+    public function testComposeFragtDieGesundheitsseiteDerApp(): void {
+        $compose = self::datei('docker-compose.yml');
+        $app = substr($compose, (int)strpos($compose, "\n  app:\n"), (int)strpos($compose, "\n  db:\n") - (int)strpos($compose, "\n  app:\n"));
+        $this->assertMatchesRegularExpression('~^    healthcheck:\s+test: \["CMD", "php", "-r", ".*http://127\.0\.0\.1/health.*"\]\s*$~m', $app);
+    }
+
     /**
      * GHSA-58h6-g9mx-7ffr: Ohne DB_ROOT_PASS gibt es kein stilles
      * Root-Passwort "root" mehr, und der App-Dienst bekommt das

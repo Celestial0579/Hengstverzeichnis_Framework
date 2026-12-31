@@ -268,7 +268,9 @@ sind bewusst ausführlich gehalten.
 ## Request-Flow im Detail
 
 1. `public/index.php` registriert Autoloader, lädt `config/config.php`
-   (DB-Konstanten, Security-Header, Session-Start).
+   (DB-Konstanten, Security-Header, Session-Start). `/health` endet hier schon,
+   ohne Sitzung und vor dem Wartungsmodus (`App\Service\Gesundheit`, siehe
+   [README](../README.md#gesundheitsseite-health)).
 2. Prüft `SetupController::needsSetup()` — falls keine DB-Config und kein
    Admin-Account existiert, Redirect auf `/setup`.
 3. Router-Instanz wird mit allen Routen befüllt (siehe `public/index.php`

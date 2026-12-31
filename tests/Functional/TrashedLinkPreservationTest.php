@@ -64,8 +64,9 @@ class TrashedLinkPreservationTest extends FunctionalTestCase {
         $this->assertStringNotContainsString("Hengst S {$u}", $this->select($edit->body, 'dam_id'));
         $person = $this->select($edit->body, 'persons[0][contact_id]');
         $this->assertStringContainsString('<option value="' . $c . '" selected>Kontakt C ' . $u . ' (im Papierkorb)</option>', $person);
-        $this->assertSame(1, preg_match('~const allContactsData = (.*?);\n~', $edit->body, $m));
-        $this->assertStringNotContainsString("Kontakt C {$u}", $m[1], 'Neu wählbar sind nur aktive Kontakte');
+        $suche = $admin->get('/admin/horses/contact-search?q=' . urlencode("Kontakt C {$u}"));
+        $this->assertSame(200, $suche->statusCode);
+        $this->assertSame([], json_decode($suche->body, true), 'Neu wählbar sind nur aktive Kontakte');
 
         // Speichern wie der Browser: die ausgewählten Werte zurück, Farbe geändert.
         $response = $admin->post('/admin/horses/update', [

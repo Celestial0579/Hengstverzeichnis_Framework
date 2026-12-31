@@ -21,7 +21,10 @@ OUT="$E2E_DIR/artefakte"
 mkdir -p "$OUT"; rm -f "$OUT"/*.png "$OUT"/*.md "$OUT"/*.log 2>/dev/null || true
 
 docker rm -f "${NS}-parcours" >/dev/null 2>&1 || true
-docker run --rm --name "${NS}-parcours" --network "$E2E_NET" --user root \
+# Mit der Kennung des Aufrufers: So gehören ihm die Dateien in artefakte/, und der
+# Browser läuft nicht als root. HOME muss beschreibbar sein.
+docker run --rm --name "${NS}-parcours" --network "$E2E_NET" --user "$(id -u):$(id -g)" \
+  --cap-drop ALL --security-opt no-new-privileges -e HOME=/tmp \
   -e PLAYWRIGHT_BROWSERS_PATH=/home/appuser/.cache/ms-playwright \
   -e BASE_URL=http://hvapp -e OUT_DIR=/out -e "RUN_LABEL=E2E-Nachtlauf (Docker)" \
   -e DO_SETUP=auto \
@@ -32,7 +35,7 @@ docker run --rm --name "${NS}-parcours" --network "$E2E_NET" --user root \
   -e FTPS_HOST=e2e-ftps -e FTPS_PORT=21 -e FTPS_USER=testftp -e FTPS_PW=ftps-e2e-testpass \
   -e SMTP_HOST=e2e-mail -e SMTP_PORT=1025 -e SMTP_USER=e2e-admin@example.com -e SMTP_PW=none \
   -v "$OUT":/out -v "$E2E_DIR/parcours.py":/parcours.py:ro \
-  --shm-size=512m --entrypoint python unclecode/crawl4ai:0.9.5 /parcours.py
+  --shm-size=512m --entrypoint python unclecode/crawl4ai:0.9.5@sha256:0b05666882bfb67f45d559a5b827839c54127b74aedd723f8ab338a3571b5fc9 /parcours.py
 RC=$?
 
 LOG="$OUT/lauf.log"

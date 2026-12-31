@@ -45,7 +45,9 @@ updates:
   # Weiterhin von KEINEM Oekosystem erfasst und von Hand zu pflegen:
   #   - das Semgrep-Image in workflows/semgrep.yml (container.image),
   #   - die Images in tests/e2e/run.sh und tests/e2e/spinup.sh
-  #     (unclecode/crawl4ai, curlimages/curl).
+  #     (unclecode/crawl4ai, curlimages/curl),
+  #   - das Kali-Image in security/lib/common.sh.
+  # Alle sind per Digest festgenagelt; DockerImageTest prüft das.
   - package-ecosystem: "docker-compose"
     directory: "/tests/e2e/helpers"
     schedule:

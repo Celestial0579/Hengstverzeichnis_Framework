@@ -8,6 +8,13 @@ Breaking Changes sind jederzeit möglich).
 
 ## [Unreleased]
 
+### Sicherheit
+
+- E2E-Nachtlauf und Sicherheits-Scan: `unclecode/crawl4ai` und
+  `kalilinux/kali-rolling` sind per Digest festgenagelt, ein Test prüft das für
+  alle fremden Images. Der Parcours läuft nicht mehr als root und ohne
+  zusätzliche Rechte. Die Anwendung selbst ist nicht betroffen.
+
 ### Dokumentation
 
 - `docs/api.md`: Anleitung mit geprüftem Beispiel, wie eine neue API-Adresse

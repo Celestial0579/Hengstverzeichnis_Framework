@@ -736,11 +736,26 @@ class AdminPage extends BaseController {
 ## Adressen in der JSON-API (#168)
 
 Ein Addon kann seine Daten auch Programmen anbieten, etwa einer App. Dafür
-braucht es drei Dateien. Das Beispiel ist ein vollständiges Addon mit dem Slug
+braucht es vier Dateien. Das Beispiel ist ein vollständiges Addon mit dem Slug
 `api-beispiel`; ein Test führt es genau so aus. Für ein eigenes Addon Slug,
 Namespace und Namen ersetzen.
 
-**1. `Plugin.php`** meldet die Adresse an:
+**1. `plugin.json`** ist das [Manifest](#manifest-pluginjson):
+
+```json
+{
+    "slug": "api-beispiel",
+    "name": "API-Beispiel",
+    "version": "1.0.0",
+    "core_compatibility": ">=0.9.0",
+    "core_supported_max": "0.9",
+    "description": "Liefert Programmen das Alter eines Pferds.",
+    "author": "...",
+    "entry": "Plugin.php"
+}
+```
+
+**2. `Plugin.php`** meldet die Adresse an:
 
 ```php
 <?php
@@ -760,7 +775,7 @@ class Plugin {
 }
 ```
 
-**2. `Api.php`** beantwortet sie:
+**3. `Api.php`** beantwortet sie:
 
 ```php
 <?php
@@ -781,7 +796,7 @@ class Api extends JsonApiController {
 }
 ```
 
-**3. `openapi.json`** beschreibt sie:
+**4. `openapi.json`** beschreibt sie:
 
 ```json
 {
@@ -821,7 +836,8 @@ class Api extends JsonApiController {
 }
 ```
 
-Nach dem Aktivieren antwortet
+Die Dateien kommen in den Ordner `plugins/api-beispiel/`. Nach dem Aktivieren
+unter `/admin/plugins` antwortet ab Kern 0.9.5
 `/api/v1/addons/api-beispiel/horses/42/age`. Zum Ausprobieren siehe
 [api.md](api.md#schritt-für-schritt-ausprobieren).
 

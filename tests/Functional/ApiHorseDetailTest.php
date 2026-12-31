@@ -234,7 +234,7 @@ class ApiHorseDetailTest extends FunctionalTestCase {
         $this->assertSame(['id' => null, 'name' => "Freitext {$u}", 'ueln' => null], $pferd['dam']);
         $this->assertStringNotContainsString("Geheim {$u}", $antwort->body);
 
-        $liste = json_decode($client->get("/api/v1/horses?q_name=Kind {$u}", $k)->body, true)['data'][0] ?? [];
+        $liste = json_decode($client->get("/api/v1/horses?q_name=Kind%20{$u}", $k)->body, true)['data'][0] ?? [];
         $this->assertSame($vater, $liste['sire']['id'] ?? null);
         $this->assertArrayNotHasKey('description', $liste);
 

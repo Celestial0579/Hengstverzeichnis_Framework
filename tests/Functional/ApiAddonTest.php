@@ -17,7 +17,7 @@ class ApiAddonTest extends FunctionalTestCase {
 
     private const SLUG = 'apitest-addon';
     private const MANIFEST = [
-        'name' => 'API-Probe', 'version' => '1.0.0', 'core_compatibility' => '>=0.4.0',
+        'name' => 'API-Probe', 'version' => '1.0.0', 'core_compatibility' => '>=0.1.0-beta.1', 'core_supported_max' => '9.9',
         'description' => 'Nur für Tests', 'author' => 'Test', 'entry' => 'Plugin.php',
     ];
     private const ADRESSE = '/api/v1/addons/' . self::SLUG;
@@ -137,8 +137,7 @@ PHP);
         $text = (string)file_get_contents(__DIR__ . '/../../docs/plugin-development.md');
         $this->ordner = __DIR__ . '/../../plugins/api-beispiel';
         mkdir($this->ordner);
-        file_put_contents($this->ordner . '/plugin.json', json_encode(['slug' => 'api-beispiel'] + self::MANIFEST));
-        foreach (['Plugin.php', 'Api.php', 'openapi.json'] as $datei) {
+        foreach (['plugin.json', 'Plugin.php', 'Api.php', 'openapi.json'] as $datei) {
             $this->assertSame(1, preg_match('~^\*\*\d\. `' . preg_quote($datei, '~') . '`\*\*[^\n]*\n\n```\w+\n(.*?)^```$~ms', $text, $block), $datei);
             file_put_contents($this->ordner . '/' . $datei, $block[1]);
         }

@@ -176,7 +176,8 @@ Besuchern ohne Anmeldung zeigt. Eine App kann also ohne Anmeldung starten.
   Kontakte erreicht die App über das Pferd.
 - **Höchstens 120 Abrufe je Minute** und Anschluss, danach `429` mit
   `Retry-After`. Mit Schlüssel gibt es diese Grenze nicht. Gezählt wird je
-  IPv4-Adresse oder IPv6-/64 in der Tabelle `api_guest_requests`; die Zeile
+  IPv4-Adresse oder IPv6-/64 in der Tabelle `api_guest_requests`, auch bei
+  gleichzeitigen Abrufen genau; die Zeile
   verschwindet mit der nächsten Minute, in der jemand ohne Schlüssel abruft.
 - **Nicht zweimal laden:** Jede Antwort trägt einen `ETag`. Schickt die App ihn
   beim nächsten Mal als `If-None-Match` mit, kommt ein leeres `304`, solange
@@ -467,7 +468,7 @@ Seite stehen:
 Mit `id` und `station_id` geht es unter `/api/v1/contacts/{id}` weiter; sie sind
 `null` bei reinem Text. Nicht veröffentlichte Kontakte fehlen ganz, Anschrift,
 Telefon und E-Mail stehen hier nie. `origin_country` nennt die Herkunft nur,
-wenn weder ein Name noch eine Station dasteht.
+wenn weder ein Name noch eine Station dasteht, auch mit Schlüssel.
 
 ## `GET /api/v1/contacts`
 

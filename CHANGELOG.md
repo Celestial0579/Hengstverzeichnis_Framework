@@ -35,6 +35,10 @@ Breaking Changes sind jederzeit möglich).
   sobald Straße, Hausnummer oder PLZ gepflegt sind, wie auf der Kontaktseite.
   Bisher gab die API auch eine überholte Anschrift heraus. Schlüssel mit
   `contacts.internal` bekommen sie weiter.
+- `/api/v1/horses/{id}/contacts`: `origin_country` steht nur noch da, wenn weder
+  Name noch Station genannt sind, wie auf der Pferdeseite. Gilt auch mit Schlüssel.
+- Die Grenze ohne Schlüssel zählt auch bei gleichzeitigen Abrufen genau, nach
+  einem Deadlock der Datenbank wird erneut gezählt.
 - E2E-Nachtlauf und Sicherheits-Scan: `unclecode/crawl4ai` und
   `kalilinux/kali-rolling` sind per Digest festgenagelt, ein Test prüft das für
   alle fremden Images. Der Parcours läuft nicht mehr als root und ohne

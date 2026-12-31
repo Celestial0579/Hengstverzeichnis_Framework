@@ -397,7 +397,8 @@ def github_limited(kontext):
 
 def run():
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"])
+        # Der erste Start nach dem Laden des Images kann über eine Minute dauern.
+        browser = p.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"], timeout=180_000)
         ctx = browser.new_context(viewport={"width": 1440, "height": 1024},
                                   ignore_https_errors=IGNORE_TLS)
         page = ctx.new_page()

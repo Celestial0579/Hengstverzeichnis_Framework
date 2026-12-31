@@ -2,7 +2,7 @@
 
 Schlanke, **rein lesende** JSON-API für Katalogdaten ([#47](https://github.com/Celestial0579/Hengstverzeichnis_Framework/issues/47)), gedacht für Verbandsseiten oder Drittsysteme, die Katalogdaten programmatisch einbinden wollen, statt HTML zu scrapen.
 
-| Adresse | Inhalt | Rechte des Schlüssels |
+| Adresse | Inhalt | Nötige Rechte |
 |---|---|---|
 | [`/api/openapi`](#get-apiopenapi) | Beschreibung aller Adressen für Programme | keiner nötig |
 | [`/api/v1/horses`](#get-apiv1horses) | Pferde auflisten und suchen | `horses.view`¹ |
@@ -11,14 +11,17 @@ Schlanke, **rein lesende** JSON-API für Katalogdaten ([#47](https://github.com/
 | [`/api/v1/horses/{id}/pedigree`](#get-apiv1horsesidpedigree) | Stammbaum | `horses.view` |
 | [`/api/v1/horses/{id}/media`](#get-apiv1horsesidmedia) | Fotos und Videos | `horses.view` |
 | [`/api/v1/horses/{id}/contacts`](#get-apiv1horsesidcontacts) | Züchter, Besitzer, Halter, Deckstationen | `horses.view` und `contacts.view` |
-| [`/api/v1/contacts`](#get-apiv1contacts) | Kontakte, ohne Kontaktdaten | `contacts.view` |
+| [`/api/v1/contacts`](#get-apiv1contacts) | Kontakte, ohne Kontaktdaten | `contacts.view`, nur mit Schlüssel |
 | [`/api/v1/contacts/{id}`](#get-apiv1contactsid) | ein Kontakt mit seinen Pferden | `contacts.view`² |
-| [`/api/v1/stats`](#get-apiv1stats-und-get-apistats) | Zeitreihen für Dashboards | `stats.view` |
+| [`/api/v1/stats`](#get-apiv1stats-und-get-apistats) | Zeitreihen für Dashboards | `stats.view`, nur mit Schlüssel |
 | [`/api/v1/addons/…`](#adressen-der-addons) | was Addons mitbringen, etwa Schauergebnisse | je Adresse |
 
 ¹ Namen von Züchter, Besitzer und Deckstation zusätzlich mit `contacts.view`.
 ² Pferde zusätzlich mit `horses.view`, private Kontaktdaten nur mit
 ausdrücklichem `contacts.internal`.
+
+Die Rechte hat der Schlüssel oder, [ohne Schlüssel](#ohne-schlüssel), die
+Gruppe „Gast (Öffentlich)“.
 
 Dazu kommen drei ältere Adressen ohne Version: [`/api/horses`](#get-apihorses),
 [`/api/horses/show`](#get-apihorsesshowueln) und `/api/stats`. Sie bleiben für
@@ -28,6 +31,14 @@ bestehende Anbindungen unverändert. Neue Programme nehmen `/api/v1`.
 
 Die Befehle sind für die PowerShell unter Windows. `verzeichnis.example.org`
 durch die eigene Adresse ersetzen.
+
+Ohne Schlüssel genügt ein Befehl. Er zeigt, was auch Besucher der Website sehen:
+
+```powershell
+(Invoke-RestMethod 'https://verzeichnis.example.org/api/v1/horses?per_page=10').data | Format-Table id, name, ueln
+```
+
+Mit Schlüssel:
 
 1. Anmelden, `/api-keys` öffnen, Bezeichnung eintragen, **Nur ausgewählte
    Rechte** wählen, „Pferde → Lesen“ und „Kontakte → Lesen“ anhaken,
@@ -59,7 +70,9 @@ durch die eigene Adresse ersetzen.
 | Was passiert | Woran es liegt |
 |---|---|
 | `401 unauthorized` | Schlüssel falsch kopiert, abgelaufen oder widerrufen. Neuen ausstellen. |
-| `401`, obwohl der Schlüssel stimmt | Der Webserver reicht den `Authorization`-Header nicht an PHP weiter (bei manchen Hostern unter CGI/FastCGI). Beim Hoster nachfragen. |
+| `401`, obwohl der Schlüssel stimmt, oder nur öffentliche Angaben trotz Schlüssel | Der Webserver reicht den `Authorization`-Header nicht an PHP weiter (bei manchen Hostern unter CGI/FastCGI). Beim Hoster nachfragen. |
+| `401 guest_access_off` | Der Betreiber zeigt diesen Bereich nur angemeldeten Benutzern. Einen Schlüssel verwenden, oder als Administrator unter `/admin/groups` der Gruppe „Gast (Öffentlich)“ das Lesen erlauben. Das öffnet auch die Website. |
+| `429 too_many_requests` | Mehr als 120 Abrufe in einer Minute ohne Schlüssel. Nach der Zeit in `Retry-After` weitermachen. |
 | `400 invalid_parameter` | Eine Angabe ist unbrauchbar. Das Feld `parameter` nennt sie. |
 | `403 forbidden` | Dem Schlüssel oder seinem Besitzer fehlt das Recht, das in `detail` steht. |
 | `404` bei einer `id`, die es gibt | Der Datensatz ist nicht veröffentlicht. |
@@ -85,7 +98,8 @@ Einzelne Datensätze stehen in `data`, Listen in `data` mit `meta`:
 { "data": [], "meta": { "page": 1, "per_page": 50, "total_pages": 0, "total": 0 } }
 ```
 
-`page` beginnt bei `1`, `per_page` geht von `1` bis `100` (Standard `50`).
+`page` beginnt bei `1`, `per_page` geht von `1` bis `100` (Standard `50`), ohne
+Schlüssel bis `50`.
 Hinter der letzten Seite ist `data` leer. Ein Programm blättert also, bis
 `page` gleich `total_pages` ist.
 
@@ -111,11 +125,13 @@ Programme werten `code` aus, `detail` ist für Menschen und kann sich ändern.
 | Status | `code` | Bedeutung |
 |---|---|---|
 | 400 | `invalid_parameter` | unbrauchbare Angabe, `parameter` nennt sie |
-| 401 | `unauthorized` | Schlüssel fehlt, ist unbekannt, abgelaufen oder widerrufen |
+| 401 | `unauthorized` | Schlüssel ist unbekannt, abgelaufen oder widerrufen, oder er fehlt, wo er nötig ist |
+| 401 | `guest_access_off` | der Betreiber zeigt diesen Bereich ohne Anmeldung nicht |
 | 403 | `forbidden` | dem Schlüssel fehlt ein Recht |
 | 404 | `not_found` | nicht vorhanden oder nicht veröffentlicht; die API unterscheidet das nicht |
 | 404 | `unknown_address` | diese Adresse gibt es nicht, oder die `id` ist keine Zahl |
 | 405 | `method_not_allowed` | die API liest nur, erlaubt ist `GET` |
+| 429 | `too_many_requests` | zu viele Abrufe ohne Schlüssel, `Retry-After` nennt die Sekunden |
 | 500 | `internal_error` | Fehler im Programm, steht im Fehlerprotokoll des Servers |
 | 503 | `maintenance`, `database_unavailable`, `setup_required` | gerade nicht erreichbar, später erneut versuchen |
 
@@ -139,17 +155,45 @@ nicht beanstandet, weil Addons eigene Filter mitbringen.
 | falscher Filterwert wird übergangen | `400 invalid_parameter` |
 | fehlendes Recht: leere Liste oder `404` | `403 forbidden` |
 
+## Ohne Schlüssel
+
+Unter `/api/v1` bekommt ein Programm ohne Schlüssel genau das, was die Website
+Besuchern ohne Anmeldung zeigt. Eine App kann also ohne Anmeldung starten.
+
+- **Es gilt die Gruppe „Gast (Öffentlich)“** unter `/admin/groups`, für Website
+  und API gemeinsam. Nimmt der Betreiber ihr „Pferde → Lesen“, antwortet die API
+  mit `401 guest_access_off`. Die App zeigt dann am besten: „Dieses Verzeichnis
+  ist nur nach Anmeldung einsehbar.“
+- **Private Kontaktdaten** gibt es ohne Schlüssel nie, nur Angaben, deren
+  Veröffentlichung der Kontakt zugestimmt hat.
+- **Einen Schlüssel brauchen weiter** die Liste aller Kontakte
+  (`/api/v1/contacts`), die Zeitreihen und die Adressen ohne Version. Einzelne
+  Kontakte erreicht die App über das Pferd.
+- **Höchstens 120 Abrufe je Minute** und Anschluss, danach `429` mit
+  `Retry-After`. Mit Schlüssel gibt es diese Grenze nicht. Gezählt wird je
+  IPv4-Adresse oder IPv6-/64 in der Tabelle `api_guest_requests`; die Zeile
+  verschwindet mit der nächsten Minute, in der jemand ohne Schlüssel abruft.
+- **Nicht zweimal laden:** Jede Antwort trägt einen `ETag`. Schickt die App ihn
+  beim nächsten Mal als `If-None-Match` mit, kommt ein leeres `304`, solange
+  sich nichts geändert hat.
+
+Steht die Website hinter einem Reverse-Proxy, muss `TRUSTED_PROXIES` gesetzt
+sein ([security.md](security.md#reverse-proxy---client-ip-erkennung-srcsecurityclientipphp)).
+Sonst teilen sich alle Besucher eine Grenze.
+
+Ein mitgeschickter, aber ungültiger Schlüssel ergibt immer `401 unauthorized`,
+nie die öffentliche Sicht.
+
 ## Authentifizierung
 
-Die API ist **ausschließlich mit einem gültigen API-Schlüssel** erreichbar -
-es gibt keinen anonymen Zugriff. Der Schlüssel wird als Bearer-Token im
-`Authorization`-Header übergeben:
+Mehr als die öffentliche Sicht gibt es nur mit einem gültigen API-Schlüssel. Er
+wird als Bearer-Token im `Authorization`-Header übergeben:
 
 ```bash
 curl -H "Authorization: Bearer hv_..." "https://example.org/api/v1/horses"
 ```
 
-Ohne gültigen Schlüssel antwortet die API mit `401`, dem Header
+Mit einem ungültigen Schlüssel antwortet die API mit `401`, dem Header
 `WWW-Authenticate: Bearer realm="api"` und der Kennung `unauthorized` (in
 `code`, bei den Adressen ohne Version in `error`).
 
@@ -246,16 +290,18 @@ ausdrücklichem Recht und die Zeitreihen. Im Einzelnen:
   Aufrufe - der vorgesehene Weg für Drittsysteme - unterliegen keiner
   Same-Origin-Policy und sind davon nicht betroffen. Wer die Daten im Browser
   braucht, kapselt die API hinter einem eigenen Backend-Proxy.
-- Antworten tragen `Cache-Control: no-store`, damit rechtegebundene Inhalte
-  nicht in gemeinsam genutzten Proxy-Caches landen.
-- Kein Rate-Limiting: Der `RateLimiter` des Kerns schützt gezielt
-  Missbrauchsflächen (Login, 2FA, Registrierung, Passwort-Reset,
-  DSGVO-Formular) - Katalog und API sind bewusst nicht limitiert.
+- Antworten auf einen Schlüssel tragen `Cache-Control: no-store`, damit
+  rechtegebundene Inhalte nicht in gemeinsam genutzten Proxy-Caches landen.
+  Ohne Schlüssel steht dort `private, no-cache`: Das Programm darf die Antwort
+  behalten, muss aber jedes Mal nachfragen. So verschwindet ein
+  zurückgezogenes Pferd sofort.
+- Mit Schlüssel und im Katalog gibt es keine Abrufgrenze, ohne Schlüssel
+  [120 je Minute](#ohne-schlüssel).
 
 ## `GET /api/openapi`
 
-Beschreibung aller Adressen, Parameter und Antworten nach **OpenAPI 3.1**, als
-einzige Adresse ohne Schlüssel. Damit zeigen Programme wie Swagger UI,
+Beschreibung aller Adressen, Parameter und Antworten nach **OpenAPI 3.1**, immer
+ohne Schlüssel abrufbar. Damit zeigen Programme wie Swagger UI,
 Postman oder Insomnia die API an („Import“ → Adresse
 `https://verzeichnis.example.org/api/openapi`), und Generatoren bauen daraus
 fertigen Code für eine App.
@@ -285,7 +331,7 @@ zusammen. Die Felder eines Pferds zeigt das [Beispiel](#felder-eines-pferds).
 | `birth_year_from`/`_to`, `death_year_from`/`_to` | Jahre |
 | `birth_date_from`/`_to` | `JJJJ-MM-TT` |
 | `height_from`/`_to` | Stockmaß in cm |
-| `page`, `per_page` | Seite und Einträge je Seite, höchstens `100` (Standard `50`) |
+| `page`, `per_page` | Seite und Einträge je Seite, höchstens `100`, ohne Schlüssel `50` (Standard `50`) |
 
 ```bash
 curl -H "Authorization: Bearer hv_..." \
@@ -414,7 +460,7 @@ Telefon und E-Mail stehen hier nie.
 
 ## `GET /api/v1/contacts`
 
-Veröffentlichte Kontakte, seitenweise: `id`, `name`, `city`, `state`,
+Nur mit Schlüssel. Veröffentlichte Kontakte, seitenweise: `id`, `name`, `city`, `state`,
 `country`, `website`, `is_breeder`, `profile_url`. **Nie** E-Mail, Telefon
 oder Anschrift. Parameter: `search` (Teil von Name oder Ort), `is_breeder`
 (`0`/`1`), `page`, `per_page` (höchstens `100`).
@@ -665,6 +711,11 @@ In `src/Controllers/ApiHorseDetailController.php` hinter die Methode `media()`:
 Erst der Schlüssel, dann das Recht, dann die Datenbank: So verrät die Absage
 nicht, ob es das Pferd gibt. Spalten immer einzeln nennen, nie `SELECT *`.
 
+Diese Adresse verlangt immer einen Schlüssel. Zeigt die Website dieselben
+Angaben schon ohne Anmeldung, statt der ersten beiden Zeilen
+`$this->requireAccess('horses', 'view');` schreiben. Dann gilt ohne Schlüssel
+die Gast-Gruppe.
+
 ### 3. Die Adresse eintragen
 
 In `public/index.php` unter die Zeile mit `/api/v1/horses/{id}/media`:
@@ -686,6 +737,10 @@ kopieren, darunter einfügen und in der Kopie ändern:
 | `description` | `Nötige Rechte des Schlüssels: horses.view und horses.registrations.` |
 | `description` unter `200` | `Die Lebensnummern.` |
 | `items` unter `200` | `{ "type": "string" }` |
+
+Dazu über `"parameters"` die Zeile `"security": [ { "apiKey": [] } ],`
+einfügen, und die Adresse in `tests/Unit/Api/OpenApiDateiTest.php` in
+`NUR_MIT_SCHLUESSEL` ergänzen. Mit `requireAccess()` entfällt beides.
 
 Liefert eine Adresse Objekte statt Text, gehören deren Felder nach
 `components/schemas`, und jedes Feld steht dort auch in `required`.

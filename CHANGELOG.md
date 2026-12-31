@@ -15,6 +15,14 @@ Breaking Changes sind jederzeit möglich).
   prüft der Kern vorher, die Beschreibung steht in `/api/openapi`, solange das
   Addon eingeschaltet ist. Anleitung mit Beispiel in
   `docs/plugin-development.md`.
+- **`/api/v1` antwortet auch ohne Schlüssel**, und zwar mit dem, was die Website
+  Besuchern ohne Anmeldung zeigt. Es gilt die Gruppe „Gast (Öffentlich)“; hat
+  sie das Recht nicht, kommt `401 guest_access_off`. Höchstens 120 Abrufe je
+  Minute und 50 Einträge je Seite, dazu `ETag` und `304`. Kontaktliste,
+  Zeitreihen und die Adressen ohne Version verlangen weiter einen Schlüssel.
+  **Schema-Schritt 35** (neue Tabelle `api_guest_requests`, läuft von selbst).
+  Hinter einem Reverse-Proxy `TRUSTED_PROXIES` setzen, sonst teilen sich alle
+  Besucher die Grenze.
 - `/api/v1/horses/{id}/contacts`: Züchter, Besitzer, Halter und Deckstationen
   eines Pferds mit ihrer `id`, nur veröffentlichte und nur mit Namen.
 - `/api/v1/horses` und `/api/v1/horses/{id}`: `sire` und `dam` tragen ihre

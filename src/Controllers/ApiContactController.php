@@ -26,6 +26,9 @@ class ApiContactController extends JsonApiController {
      * Kontakten: Die gibt es nur einzeln. Die Suche greift aus demselben
      * Grund nur auf Name und Ort - sonst ließe sich über die Trefferzahl
      * herausfinden, zu wem eine Telefonnummer gehört.
+     *
+     * Immer mit Schlüssel: Eine Liste aller Kontakte zeigt auch die Website
+     * niemandem ohne Anmeldung, dort führt der Weg über das Pferd.
      */
     public function index(): void {
         $this->requireApiKey();
@@ -79,8 +82,7 @@ class ApiContactController extends JsonApiController {
      * Die interne Notiz (contact_info) gibt die API niemandem.
      */
     public function show(int $id): void {
-        $this->requireApiKey();
-        $this->requirePermission('contacts', 'view');
+        $this->requireAccess('contacts', 'view');
 
         $kontakt = $this->ladeKontakt($id);
         if ($kontakt === null) {

@@ -17,7 +17,7 @@ use App\Service\HorseSearchSql;
  * Sichtbarkeit wird auch hier erzwungen: nur veröffentlichte Pferde
  * (is_published).
  *
- * Zugriff NUR mit gültigem API-Schlüssel: kein anonymer Zugriff, Schlüssel
+ * Die Adressen ohne Version verlangen immer einen Schlüssel: Schlüssel
  * ausschließlich über den `Authorization: Bearer ...`-Header, und ein
  * Schlüssel darf höchstens das, was sein Besitzer aktuell selbst darf. Die
  * Begründungen dazu stehen an einer Stelle, in JsonApiController - dort auch
@@ -106,8 +106,7 @@ class ApiController extends JsonApiController {
      * `q_color` genau.
      */
     public function listV1(): void {
-        $this->requireApiKey();
-        $this->requirePermission('horses', 'view');
+        $this->requireAccess('horses', 'view');
         $this->checkQuery(array_fill_keys([
             'search', 'q_name', 'q_ueln', 'q_color', 'q_breed', 'q_description', 'q_sire', 'q_dam', ...self::KONTAKTFILTER,
         ], 'text') + array_fill_keys([
@@ -144,8 +143,7 @@ class ApiController extends JsonApiController {
 
     /** GET /api/v1/horses/{id} */
     public function showV1(int $id): void {
-        $this->requireApiKey();
-        $this->requirePermission('horses', 'view');
+        $this->requireAccess('horses', 'view');
 
         $horses = $this->ladePferde(
             new HorseSearchSql(true, $this->apiCan('contacts', 'view')),
@@ -188,8 +186,7 @@ class ApiController extends JsonApiController {
      * Farbbezeichnungen raten. Nur Werte veröffentlichter Pferde.
      */
     public function filtersV1(): void {
-        $this->requireApiKey();
-        $this->requirePermission('horses', 'view');
+        $this->requireAccess('horses', 'view');
 
         $werte = [];
         foreach (['color', 'breed'] as $spalte) {

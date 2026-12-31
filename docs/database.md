@@ -35,6 +35,7 @@ email_2fa_codes   (Einmalcodes des zweiten Faktors per E-Mail, #354)
 horse_media       (Fotos und Video-Links je Pferd, #339)
 login_attempts    (Rate-Limiting: Login, Login je IP, 2FA, Backup-Code,
                    Passwort-Reset, Registrierung, DSGVO-Formular)
+api_guest_requests (Zähler für API-Abrufe ohne Schlüssel, je Anschluss und Minute)
 gdpr_requests     (öffentliches DSGVO-Kontaktformular)
 audit_logs        (Revisionssicheres Protokoll aller sicherheitsrelevanten Aktionen)
 ```
@@ -329,6 +330,12 @@ Beim Login ist der `identifier` seit #348 `uid:<id>|<ip>`, sobald das Konto
 gefunden wurde, sonst `kennung:<normalisiert>|<ip>`: Der Zähler hängt am
 Konto, nicht an der Schreibweise, sonst gäbe die zweite gültige Kennung
 doppelt so viele Versuche.
+
+### `api_guest_requests`
+Zähler von `App\Api\GuestLimit` für Abrufe von `/api/v1` ohne Schlüssel (#168,
+SCHEMA_VERSION 35): `client` (IPv4-Adresse oder IPv6-/64), `window_start`
+(Beginn der Minute, Unix-Zeit), `hits`. Der erste Abruf einer Minute löscht alle
+älteren Zeilen.
 
 ### `gdpr_requests`
 Öffentliches DSGVO-Kontaktformular (`request_type` ∈ {`info`, `deletion`}).

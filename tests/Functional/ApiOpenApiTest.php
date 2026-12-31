@@ -53,6 +53,7 @@ class ApiOpenApiTest extends FunctionalTestCase {
     public function testEchteAntwortenPassenZurBeschreibung(): void {
         $admin = $this->authenticatedClient();
         $u = uniqid();
+        Database::getInstance()->exec('DELETE FROM api_guest_requests');
         ['pferd' => $pferd, 'kontakt' => $kontakt, 'verschlossen' => $verschlossen] = $this->bestandAnlegen($u);
 
         $voll = $this->createApiKey($admin, self::SCHLUESSEL . "voll {$u}");
@@ -94,34 +95,34 @@ class ApiOpenApiTest extends FunctionalTestCase {
             ['/api/v1/horses', '?per_page=all', $voll, 400],
             ['/api/v1/horses', '?q_breeder=' . $u, $eng, 403],
             ['/api/v1/horses', '', $nichts, 403],
-            ['/api/v1/horses', '', null, 401],
+            ['/api/v1/horses', '', 'falsch', 401],
 
             ['/api/v1/horses/filters', '', $voll, 200],
             ['/api/v1/horses/filters', '', $nichts, 403],
-            ['/api/v1/horses/filters', '', null, 401],
+            ['/api/v1/horses/filters', '', 'falsch', 401],
 
             ['/api/v1/horses/{id}', $pferd, $voll, 200],
             ['/api/v1/horses/{id}', $pferd, $eng, 200],
             ['/api/v1/horses/{id}', $pferd, $nichts, 403],
             ['/api/v1/horses/{id}', 2000000000, $voll, 404],
             ['/api/v1/horses/{id}', 'x', $voll, 404],
-            ['/api/v1/horses/{id}', $pferd, null, 401],
+            ['/api/v1/horses/{id}', $pferd, 'falsch', 401],
 
             ['/api/v1/horses/{id}/pedigree', $pferd, $voll, 200],
             ['/api/v1/horses/{id}/pedigree', $pferd . '?generations=6', $voll, 400],
             ['/api/v1/horses/{id}/pedigree', $pferd, $nichts, 403],
             ['/api/v1/horses/{id}/pedigree', 2000000000, $voll, 404],
-            ['/api/v1/horses/{id}/pedigree', $pferd, null, 401],
+            ['/api/v1/horses/{id}/pedigree', $pferd, 'falsch', 401],
 
             ['/api/v1/horses/{id}/media', $pferd, $voll, 200],
             ['/api/v1/horses/{id}/media', $pferd, $nichts, 403],
             ['/api/v1/horses/{id}/media', 2000000000, $voll, 404],
-            ['/api/v1/horses/{id}/media', $pferd, null, 401],
+            ['/api/v1/horses/{id}/media', $pferd, 'falsch', 401],
 
             ['/api/v1/horses/{id}/contacts', $pferd, $voll, 200],
             ['/api/v1/horses/{id}/contacts', $pferd, $eng, 403],
             ['/api/v1/horses/{id}/contacts', 2000000000, $voll, 404],
-            ['/api/v1/horses/{id}/contacts', $pferd, null, 401],
+            ['/api/v1/horses/{id}/contacts', $pferd, 'falsch', 401],
 
             ['/api/v1/contacts', '?search=' . $u, $voll, 200],
             ['/api/v1/contacts', '?is_breeder=2', $voll, 400],
@@ -132,7 +133,7 @@ class ApiOpenApiTest extends FunctionalTestCase {
             ['/api/v1/contacts/{id}', $verschlossen, $voll, 200],
             ['/api/v1/contacts/{id}', $kontakt, $eng, 403],
             ['/api/v1/contacts/{id}', 2000000000, $voll, 404],
-            ['/api/v1/contacts/{id}', $kontakt, null, 401],
+            ['/api/v1/contacts/{id}', $kontakt, 'falsch', 401],
 
             ['/api/v1/stats', '', $voll, 200],
             ['/api/v1/stats', '?metric=horses.created&interval=', $voll, 200],
@@ -146,6 +147,14 @@ class ApiOpenApiTest extends FunctionalTestCase {
 
         $pruefer = JsonSchemaPruefer::ausDatei(ApiDescriptionController::DATEI);
         $client = $this->newClient();
+        // Ohne Schlüssel antwortet jede Adresse mit 200, bei der die Datei das
+        // zulässt, sonst mit 401. Gäste lesen Pferde und Kontakte (Vorgabe).
+        foreach (get_object_vars($pruefer->dokument()->paths) as $adresse => $eintrag) {
+            if ($adresse !== '/api/openapi') {
+                $id = $adresse === '/api/v1/contacts/{id}' ? $kontakt : (str_contains($adresse, '{id}') ? $pferd : '');
+                $abrufe[] = [$adresse, $id, null, isset($eintrag->get->security) ? 401 : 200];
+            }
+        }
         $gesehen = [];
         foreach ($abrufe as [$adresse, $abfrage, $schluessel, $status]) {
             $aufruf = $adresse . $abfrage;

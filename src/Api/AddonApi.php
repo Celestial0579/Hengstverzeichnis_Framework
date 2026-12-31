@@ -16,8 +16,9 @@ use App\Controllers\JsonApiController;
  *   Adresse des Kerns noch die eines anderen Addons verdecken, auch keine, die
  *   der Kern erst später bekommt. Unter /api/v1/addons legt der Kern nie eine
  *   eigene an.
- * - Schlüssel und Recht prüft der Kern VOR dem Aufruf. Eine Adresse ohne
- *   genanntes Recht gibt es nicht.
+ * - Das Recht prüft der Kern VOR dem Aufruf, am Schlüssel oder, ohne
+ *   Schlüssel, an der Gast-Gruppe. Eine Adresse ohne genanntes Recht gibt es
+ *   nicht.
  * - Es gibt nur GET: Die API liest, sie ändert nichts.
  *
  * Ein abgeschaltetes Addon wird nicht geladen. Seine Adressen antworten dann

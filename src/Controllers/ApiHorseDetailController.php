@@ -72,8 +72,7 @@ class ApiHorseDetailController extends JsonApiController {
      * veröffentlichten Station fällt auch als Freitextkopie weg (#122/#316).
      */
     public function contacts(int $id): void {
-        $this->requireApiKey();
-        $this->requirePermission('horses', 'view');
+        $this->requireAccess('horses', 'view');
         $this->requirePermission('contacts', 'view');
         $this->requirePublishedHorse($id);
 
@@ -149,10 +148,9 @@ class ApiHorseDetailController extends JsonApiController {
         ];
     }
 
-    /** Schlüssel, Recht und ein veröffentlichtes Pferd. */
+    /** Zugriff auf Pferde und ein veröffentlichtes Pferd. */
     private function requireVisibleHorse(int $id): void {
-        $this->requireApiKey();
-        $this->requirePermission('horses', 'view');
+        $this->requireAccess('horses', 'view');
         $this->requirePublishedHorse($id);
     }
 }

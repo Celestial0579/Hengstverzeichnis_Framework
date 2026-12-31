@@ -829,9 +829,11 @@ Nach dem Aktivieren antwortet
 
 - **Die Adresse** beginnt immer mit `/api/v1/addons/<slug>`. Deshalb kann sie
   nie mit einer des Kerns oder eines anderen Addons zusammenstoßen.
-- **Schlüssel und Recht** sind geprüft, bevor die Methode läuft. Das Recht ist
+- **Das Recht** ist geprüft, bevor die Methode läuft: am Schlüssel oder, ohne
+  Schlüssel, an der Gruppe „Gast (Öffentlich)“, wie auf der Website. Es ist
   ein vorhandenes (`horses.view`, `contacts.view`) oder ein eigenes aus
-  [`permissions()`](#berechtigungen-66). Es ist Pflicht.
+  [`permissions()`](#berechtigungen-66), und es ist Pflicht. Ohne Schlüssel
+  bremst der Kern auch zu viele Abrufe.
 - **Nur `GET`.** Die API liest, sie ändert nichts.
 - **Ist das Addon abgeschaltet**, antwortet die Adresse mit
   `404 unknown_address` und fehlt in `/api/openapi`.
@@ -844,6 +846,9 @@ Nach dem Aktivieren antwortet
 
 - Nur ausgeben, was die Website ohne Anmeldung zeigt. Bei Pferden zuerst
   `requirePublishedHorse($id)` aufrufen.
+- Blendet das Addon etwas auf der Website für Gäste aus
+  ([`features()`](#zusatzfunktionen-mit-admin-konfigurierbarer-sichtbarkeit-57)),
+  ein eigenes Recht als `permission` nehmen, das Gäste nicht haben.
 - Private Kontaktdaten nie ausgeben. Namen von Kontakten nur, wenn sie
   veröffentlicht sind **und** `$this->apiCan('contacts', 'view')` gilt.
 - Spalten einzeln nennen, nie `SELECT *`.
@@ -859,6 +864,7 @@ Nach dem Aktivieren antwortet
 | `404 unknown_address` bei aktivem Addon | Der Eintrag in `apiRoutes()` ist unvollständig: `path` muss mit `/` beginnen und darf nur Kleinbuchstaben, Ziffern, Bindestriche und `{id}` enthalten, `permission` braucht Modul und Aktion, die Klasse muss von `JsonApiController` erben und die Methode öffentlich sein. |
 | Adresse geht, fehlt aber in `/api/openapi` | `openapi.json` fehlt, ist kein gültiges JSON, beschreibt nicht alle Adressen oder verweist ins Leere. Der Grund steht im PHP-Fehlerprotokoll. |
 | `403 forbidden` | Dem Schlüssel fehlt das Recht aus `permission`. |
+| `401 guest_access_off` | Ohne Schlüssel abgerufen, und die Gast-Gruppe hat das Recht nicht. |
 | `500 internal_error` | Fehler in der Methode, steht im PHP-Fehlerprotokoll. |
 
 ## Theming & Darkmode für Plugin-Seiten (Addons#66)
@@ -1208,7 +1214,7 @@ ohnehin keinen.
 - Plugin-Routen können ausschließlich unter `/plugin/<slug>/...` liegen
   (erzwungen durch `PluginManager`, siehe oben) und daher nie eine
   Kern-Route überschreiben. Dasselbe gilt in der JSON-API für
-  `/api/v1/addons/<slug>/...`; dort prüft der Kern auch Schlüssel und Recht.
+  `/api/v1/addons/<slug>/...`; dort prüft der Kern auch das Recht.
 - Ein Plugin wird **nie automatisch geladen** — nur wenn ein Administrator
   es zuvor explizit unter `/admin/plugins` aktiviert hat (Tabelle `plugins`).
 - Über `permissions()` registrierte Aktionen können bestehende Berechtigungen

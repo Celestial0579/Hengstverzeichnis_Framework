@@ -115,6 +115,9 @@ PHP);
         $this->assertSame([403, 'forbidden'], $hole("/horses/{$verborgen}/probe", $fremd));
         $this->assertSame([403, 'forbidden'], $hole("/horses/{$offen}/kaputt", $fremd));
 
+        // Ohne Schlüssel gilt die Gast-Gruppe, wie bei den Adressen des Kerns.
+        $this->assertSame([200, ['id' => $offen, 'kontakte' => true]], $hole("/horses/{$offen}/probe", []));
+
         // Ohne genanntes Recht gibt es die Adresse nicht, auch nicht für Administratoren.
         $this->assertSame([404, 'unknown_address'], $hole('/ohne-recht', $alle));
 

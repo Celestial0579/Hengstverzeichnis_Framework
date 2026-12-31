@@ -229,8 +229,8 @@ $router->get('/person', [App\Controllers\PublicController::class, 'personRedirec
 $router->get('/media/horse-image', [App\Controllers\MediaController::class, 'horseImage']); // Requires ?id=
 $router->get('/media/horse-media', [App\Controllers\MediaController::class, 'horseMedia']); // Requires ?id= (#339)
 
-// Read-only-JSON-API für Katalogdaten (#47, siehe docs/api.md). Zugriff nur
-// mit gültigem API-Schlüssel im Authorization-Header (App\Security\ApiKey).
+// Read-only-JSON-API für Katalogdaten (#47, siehe docs/api.md). Diese Adressen
+// ohne Version nur mit gültigem API-Schlüssel (App\Security\ApiKey).
 $router->get('/api/horses', [App\Controllers\ApiController::class, 'index']);
 $router->get('/api/horses/show', [App\Controllers\ApiController::class, 'show']); // Requires ?ueln=
 
@@ -246,7 +246,8 @@ $router->get('/api/openapi', [App\Controllers\ApiDescriptionController::class, '
 
 // Fassung 1 der API (siehe docs/api.md). Diese Adressen und ihre Felder
 // bleiben, wie sie sind: Neues darf dazukommen, eine Änderung, die Programme
-// stört, bekommt /api/v2. Die drei Adressen ohne Version oben bleiben für
+// stört, bekommt /api/v2. Ohne Schlüssel gilt hier die Gast-Gruppe, außer bei
+// der Kontaktliste und den Zeitreihen. Die drei Adressen ohne Version oben bleiben für
 // bestehende Anbindungen unverändert.
 $router->get('/api/v1/horses', [App\Controllers\ApiController::class, 'listV1']);
 $router->get('/api/v1/horses/filters', [App\Controllers\ApiController::class, 'filtersV1']);

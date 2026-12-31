@@ -3,7 +3,7 @@
   "info": {
     "title": "Hengstverzeichnis JSON-API",
     "version": "1.1.0",
-    "description": "Rein lesende Schnittstelle. Anleitung: docs/api.md.\n\nUnter `/api/v1` haben alle Fehler die Form `Problem`. Neben den je Adresse genannten kommen dort überall vor: `404 unknown_address`, `405 method_not_allowed`, `500 internal_error` und `503` mit `maintenance`, `database_unavailable` oder `setup_required`.\n\nNeue Felder, neue Adressen und neue Fehlerkennungen können in `/api/v1` dazukommen; Programme müssen Unbekanntes übergehen. Alles andere bekäme `/api/v2`.\n\nAdressen unter `/api/v1/addons/<Addon>/` bringen Addons mit. Es gibt sie nur, solange das Addon eingeschaltet ist.\n\n`version` ist die Fassung dieser Beschreibung, nicht die der Installation."
+    "description": "Rein lesende Schnittstelle. Anleitung: docs/api.md.\n\nOhne Schlüssel liefern die meisten Adressen unter `/api/v1`, was die Website Besuchern ohne Anmeldung zeigt: höchstens 120 Abrufe je Minute und 50 Einträge je Seite. Diese Antworten tragen einen `ETag`; auf `If-None-Match` kommt ein leeres `304`, wenn sich nichts geändert hat. Wo ein Schlüssel nötig ist, steht es an der Adresse.\n\nUnter `/api/v1` haben alle Fehler die Form `Problem`. Neben den je Adresse genannten kommen dort überall vor: `404 unknown_address`, `405 method_not_allowed`, `429 too_many_requests` (nur ohne Schlüssel, mit `Retry-After`), `500 internal_error` und `503` mit `maintenance`, `database_unavailable` oder `setup_required`.\n\nNeue Felder, neue Adressen und neue Fehlerkennungen können in `/api/v1` dazukommen; Programme müssen Unbekanntes übergehen. Alles andere bekäme `/api/v2`.\n\nAdressen unter `/api/v1/addons/<Addon>/` bringen Addons mit. Es gibt sie nur, solange das Addon eingeschaltet ist.\n\n`version` ist die Fassung dieser Beschreibung, nicht die der Installation."
   },
   "servers": [
     {
@@ -11,6 +11,7 @@
     }
   ],
   "security": [
+    {},
     {
       "apiKey": []
     }
@@ -715,6 +716,11 @@
         "operationId": "listContactsV1",
         "summary": "Veröffentlichte Kontakte auflisten",
         "description": "Nie mit E-Mail, Telefon oder Anschrift.\n\nNötige Rechte des Schlüssels: `contacts.view`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "name": "search",
@@ -890,6 +896,11 @@
         "operationId": "getStatsV1",
         "summary": "Zeitreihen für Dashboards",
         "description": "Ohne `metric` kommt die Liste der Reihen.\n\nNötige Rechte des Schlüssels: `stats.view`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "name": "metric",
@@ -1004,6 +1015,11 @@
         "operationId": "listHorses",
         "summary": "Veröffentlichte Pferde auflisten",
         "description": "Adresse ohne Version, bleibt für bestehende Anbindungen unverändert. Neue Programme nehmen `/api/v1/horses`.\n\nOhne `horses.view` kommt eine leere Liste mit 200. Unbekannte Filterwerte werden ignoriert.\n\nNötige Rechte des Schlüssels: `horses.view`, für Kontaktnamen zusätzlich `contacts.view`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "name": "search",
@@ -1141,6 +1157,11 @@
         "operationId": "getHorse",
         "summary": "Ein Pferd über seine Lebensnummer",
         "description": "Adresse ohne Version, bleibt für bestehende Anbindungen unverändert. Neue Programme nehmen `/api/v1/horses/{id}`.\n\nGenaue Übereinstimmung mit UELN, ausländischer UELN oder weiterer Lebensnummer.\n\nNötige Rechte des Schlüssels: `horses.view`, für Kontaktnamen zusätzlich `contacts.view`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "name": "ueln",
@@ -1217,6 +1238,11 @@
         "operationId": "getStats",
         "summary": "Zeitreihen für Dashboards",
         "description": "Adresse ohne Version, bleibt für bestehende Anbindungen unverändert. Neue Programme nehmen `/api/v1/stats`.\n\nOhne `metric` kommt die Liste der Reihen.\n\nNötige Rechte des Schlüssels: `stats.view`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "name": "metric",
@@ -1382,7 +1408,7 @@
         }
       },
       "ProblemUnauthorized": {
-        "description": "Schlüssel fehlt, ist unbekannt, abgelaufen oder widerrufen.",
+        "description": "`unauthorized`: Der Schlüssel fehlt, wo er nötig ist, oder er ist unbekannt, abgelaufen oder widerrufen. `guest_access_off`: Diesen Bereich zeigt der Betreiber ohne Anmeldung nicht.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -1394,7 +1420,8 @@
               "properties": {
                 "code": {
                   "enum": [
-                    "unauthorized"
+                    "unauthorized",
+                    "guest_access_off"
                   ]
                 }
               }

@@ -81,6 +81,10 @@ legt, muss dort auf `https://` umstellen.
 
 ### Sicherheit
 
+- **Passkeys: mitgelieferte Bibliotheken erneuert.** `web-auth/webauthn-lib`
+  5.3.20, `spomky-labs/cbor-php` 3.5.1, `spomky-labs/pki-framework` 1.7.0 und
+  `symfony/serializer` 8.2.3 beheben gemeldete Sicherheitslücken. Vorhandene
+  Passkeys bleiben gültig.
 - **`php:8.5-apache`: PHP 8.5.12 → 8.5.14** mit 33 CVE-markierten
   Korrekturen. Den Kern betreffen vor allem zwei Speicherfehler im
   Apache-Modul (CVE-2026-151113, CVE-2026-150630), das Umgehen der

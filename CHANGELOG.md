@@ -8,6 +8,19 @@ Breaking Changes sind jederzeit möglich).
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- **Addons können Adressen in der JSON-API mitbringen.** `apiRoutes()` meldet
+  sie an, sie liegen immer unter `/api/v1/addons/<slug>/`. Schlüssel und Recht
+  prüft der Kern vorher, die Beschreibung steht in `/api/openapi`, solange das
+  Addon eingeschaltet ist. Anleitung mit Beispiel in
+  `docs/plugin-development.md`.
+- `/api/v1/horses/{id}/contacts`: Züchter, Besitzer, Halter und Deckstationen
+  eines Pferds mit ihrer `id`, nur veröffentlichte und nur mit Namen.
+- `/api/v1/horses` und `/api/v1/horses/{id}`: `sire` und `dam` tragen ihre
+  `id`. Das einzelne Pferd hat zusätzlich `description`, `castration_date` und
+  `registrations`. Die Adressen ohne Version sind unverändert.
+
 ### Sicherheit
 
 - E2E-Nachtlauf und Sicherheits-Scan: `unclecode/crawl4ai` und

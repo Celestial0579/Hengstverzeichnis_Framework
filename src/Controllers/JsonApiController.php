@@ -4,6 +4,7 @@
 namespace App\Controllers;
 
 use App\Api\Problem;
+use App\Database;
 use App\Security\ApiKey;
 
 /**
@@ -133,6 +134,30 @@ abstract class JsonApiController extends BaseController {
                 'error' => 'forbidden',
                 'message' => 'Dem Schlüssel fehlt das Recht "' . $module . '.' . $action . '".',
             ], 403);
+        }
+    }
+
+    /**
+     * Schlüssel und Recht in einem Schritt, für Adressen von Addons: Der Kern
+     * ruft das auf, bevor die Methode des Addons läuft (App\Api\AddonApi).
+     */
+    final public function authorize(string $module, string $action): void {
+        $this->requireApiKey();
+        $this->requirePermission($module, $action);
+    }
+
+    /**
+     * /api/v1: verlangt ein veröffentlichtes Pferd, sonst 404. Unveröffentlicht
+     * und unbekannt ergeben dieselbe Antwort, damit sie nicht verrät, welche
+     * Kennungen vergeben sind. Die Rechte vorher prüfen.
+     */
+    protected function requirePublishedHorse(int $id): void {
+        $stmt = Database::getInstance()->prepare(
+            'SELECT 1 FROM horses WHERE id = ? AND deleted_at IS NULL AND is_published = 1'
+        );
+        $stmt->execute([$id]);
+        if ($stmt->fetchColumn() === false) {
+            $this->respondJson(['error' => 'not_found', 'message' => 'Kein Pferd mit dieser ID gefunden.'], 404);
         }
     }
 

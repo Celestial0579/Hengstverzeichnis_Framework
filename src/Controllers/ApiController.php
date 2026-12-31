@@ -139,7 +139,7 @@ class ApiController extends JsonApiController {
         $total = (int)$stmt->fetchColumn();
         $horses = $this->ladePferde($bau, $whereSql, $bindings, $perPage, ($page - 1) * $perPage);
 
-        $this->respondPage(array_map([$this, 'transform'], $horses), $page, $perPage, $total);
+        $this->respondPage(array_map([$this, 'transformV1'], $horses), $page, $perPage, $total);
     }
 
     /** GET /api/v1/horses/{id} */
@@ -158,7 +158,27 @@ class ApiController extends JsonApiController {
             $this->respondJson(['error' => 'not_found', 'message' => 'Kein Pferd mit dieser ID gefunden.'], 404);
         }
 
-        $this->respondJson(['data' => $this->transform($horses[0])]);
+        $this->respondJson(['data' => $this->transformV1($horses[0]) + $this->nurEinzeln($id)]);
+    }
+
+    /**
+     * Felder, die nur das einzelne Pferd trägt, wie auf seiner Seite.
+     *
+     * @return array{description: ?string, castration_date: ?string, registrations: array<int, string>}
+     */
+    private function nurEinzeln(int $id): array {
+        $db = Database::getInstance();
+        $stmt = $db->prepare('SELECT description, castration_date FROM horses WHERE id = ?');
+        $stmt->execute([$id]);
+        $zeile = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $stmt = $db->prepare('SELECT registration_number FROM horse_registrations WHERE horse_id = ? ORDER BY sort_order ASC, id ASC');
+        $stmt->execute([$id]);
+
+        return [
+            'description' => ($zeile['description'] ?? '') ?: null,
+            'castration_date' => $zeile['castration_date'] ?? null,
+            'registrations' => $stmt->fetchAll(\PDO::FETCH_COLUMN),
+        ];
     }
 
     /**
@@ -278,9 +298,9 @@ class ApiController extends JsonApiController {
                 CASE WHEN h.breeding_station_id IS NOT NULL AND bs.id IS NULL
                      THEN NULL ELSE h.breeding_station END AS breeding_station,
                 bs.name AS station_name,
-                sire.name AS linked_sire_name, sire.ueln AS linked_sire_ueln,
+                sire.id AS linked_sire_id, sire.name AS linked_sire_name, sire.ueln AS linked_sire_ueln,
                 h.sire_name AS unlinked_sire_name, h.sire_ueln AS unlinked_sire_ueln,
-                dam.name AS linked_dam_name, dam.ueln AS linked_dam_ueln,
+                dam.id AS linked_dam_id, dam.name AS linked_dam_name, dam.ueln AS linked_dam_ueln,
                 h.dam_name AS unlinked_dam_name, h.dam_ueln AS unlinked_dam_ueln,
                 hpx.breeder_name, hpx.owner_name
             {$bau->joinSql()}
@@ -439,4 +459,23 @@ class ApiController extends JsonApiController {
         ];
     }
 
+    /**
+     * Wie transform(), Vater und Mutter zusätzlich mit ihrer `id`. Sie ist
+     * null, wenn der Elternteil nur als Text hinterlegt oder nicht
+     * veröffentlicht ist: Dann trifft schon der JOIN nichts. Die Adressen ohne
+     * Version behalten ihre Felder.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function transformV1(array $row): array {
+        $pferd = $this->transform($row);
+        foreach (['sire', 'dam'] as $elternteil) {
+            if ($pferd[$elternteil] !== null) {
+                $id = $row["linked_{$elternteil}_id"];
+                $pferd[$elternteil] = ['id' => $id !== null ? (int)$id : null] + $pferd[$elternteil];
+            }
+        }
+        return $pferd;
+    }
 }

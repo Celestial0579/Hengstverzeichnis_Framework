@@ -10,9 +10,11 @@ Schlanke, **rein lesende** JSON-API für Katalogdaten ([#47](https://github.com/
 | [`/api/v1/horses/{id}`](#get-apiv1horsesid) | ein Pferd | `horses.view`¹ |
 | [`/api/v1/horses/{id}/pedigree`](#get-apiv1horsesidpedigree) | Stammbaum | `horses.view` |
 | [`/api/v1/horses/{id}/media`](#get-apiv1horsesidmedia) | Fotos und Videos | `horses.view` |
+| [`/api/v1/horses/{id}/contacts`](#get-apiv1horsesidcontacts) | Züchter, Besitzer, Halter, Deckstationen | `horses.view` und `contacts.view` |
 | [`/api/v1/contacts`](#get-apiv1contacts) | Kontakte, ohne Kontaktdaten | `contacts.view` |
 | [`/api/v1/contacts/{id}`](#get-apiv1contactsid) | ein Kontakt mit seinen Pferden | `contacts.view`² |
 | [`/api/v1/stats`](#get-apiv1stats-und-get-apistats) | Zeitreihen für Dashboards | `stats.view` |
+| [`/api/v1/addons/…`](#adressen-der-addons) | was Addons mitbringen, etwa Schauergebnisse | je Adresse |
 
 ¹ Namen von Züchter, Besitzer und Deckstation zusätzlich mit `contacts.view`.
 ² Pferde zusätzlich mit `horses.view`, private Kontaktdaten nur mit
@@ -61,6 +63,7 @@ durch die eigene Adresse ersetzen.
 | `400 invalid_parameter` | Eine Angabe ist unbrauchbar. Das Feld `parameter` nennt sie. |
 | `403 forbidden` | Dem Schlüssel oder seinem Besitzer fehlt das Recht, das in `detail` steht. |
 | `404` bei einer `id`, die es gibt | Der Datensatz ist nicht veröffentlicht. |
+| `404 unknown_address` unter `/api/v1/addons/` | Das Addon ist nicht eingeschaltet oder zu alt. |
 | `200`, aber leere Liste | Kein Treffer, nichts veröffentlicht, oder `page` liegt hinter der letzten Seite. |
 | `breeder`, `owner` sind `null` | Dem Schlüssel fehlt „Kontakte → Lesen“. |
 | `contact_details` ist `null` | Der Kontakt hat nicht zugestimmt, siehe [Private Kontaktdaten](#private-kontaktdaten). |
@@ -259,7 +262,7 @@ fertigen Code für eine App.
 
 Die Datei liegt im Quelltext unter `src/Api/openapi.json` und nennt weder Name
 noch Version der Installation; `info.version` ist die Fassung der
-Beschreibung.
+Beschreibung. Dazu kommen die Adressen der eingeschalteten Addons.
 
 Eigene Adressen und Rechte: [Eine Adresse und ein Recht
 ergänzen](#eine-adresse-und-ein-recht-ergänzen).
@@ -314,7 +317,7 @@ mit `400` abgelehnt.
       "death_year": null,
       "image_url": "/media/horse-image?id=42&v=3f2a9c1b7d4e",
       "breeding_station": "Gestüt Musterhof",
-      "sire": { "name": "Quantensprung", "ueln": "DE002TESTM02" },
+      "sire": { "id": 17, "name": "Quantensprung", "ueln": "DE002TESTM02" },
       "dam": null,
       "breeder": "Max Mustermann",
       "owner": "Erika Musterfrau",
@@ -330,6 +333,10 @@ mit `400` abgelehnt.
 lange zwischenspeichern. Die Adresse bitte unverändert übernehmen und nicht
 aus der ID nachbauen.
 
+`sire.id` und `dam.id` führen zum Elternteil. Sie sind `null`, wenn er nur als
+Text hinterlegt oder nicht veröffentlicht ist. Bei den Adressen ohne Version
+fehlt dieses Feld.
+
 ## `GET /api/v1/horses/filters`
 
 Auswahllisten für die Suche: `colors` und `breeds`, die bei veröffentlichten
@@ -337,9 +344,17 @@ Pferden vorkommen, dazu die festen Werte `sexes` und `statuses`.
 
 ## `GET /api/v1/horses/{id}`
 
-Ein Pferd über seine `id` aus der Liste, mit denselben Feldern. Mit einer
-Lebensnummer zuerst suchen: `/api/v1/horses?q_ueln=…`. Viele Pferde haben
-keine, deshalb ist die `id` der Schlüssel.
+Ein Pferd über seine `id` aus der Liste, mit denselben Feldern und drei
+weiteren:
+
+| Feld | Inhalt |
+|---|---|
+| `description` | Beschreibung, wie sie im Backend erfasst ist |
+| `castration_date` | Datum der Kastration |
+| `registrations` | weitere Lebensnummern, in der Reihenfolge der Detailseite |
+
+Mit einer Lebensnummer zuerst suchen: `/api/v1/horses?q_ueln=…`. Viele Pferde
+haben keine, deshalb ist die `id` der Schlüssel.
 
 ## `GET /api/v1/horses/{id}/pedigree`
 
@@ -375,6 +390,28 @@ Die Bildadressen prüfen beim Abruf die **Gastrechte der Website**, nicht den
 Schlüssel. Dürfen Gäste keine Pferde sehen, kommt auch die App nicht an die
 Bilder.
 
+## `GET /api/v1/horses/{id}/contacts`
+
+Züchter, Besitzer, Halter und Deckstationen eines Pferds, so wie sie auf seiner
+Seite stehen:
+
+```json
+{
+  "data": [
+    {
+      "role": "owner", "id": 7, "name": "Erika Musterfrau",
+      "from_year": 2018, "until_year": null, "origin_country": null,
+      "station_id": 9, "station_name": "Gestüt Musterhof"
+    }
+  ]
+}
+```
+
+`role` ist `station` (aktuelle Deckstation), `breeder`, `owner` oder `keeper`.
+Mit `id` und `station_id` geht es unter `/api/v1/contacts/{id}` weiter; sie sind
+`null` bei reinem Text. Nicht veröffentlichte Kontakte fehlen ganz, Anschrift,
+Telefon und E-Mail stehen hier nie.
+
 ## `GET /api/v1/contacts`
 
 Veröffentlichte Kontakte, seitenweise: `id`, `name`, `city`, `state`,
@@ -392,6 +429,20 @@ Ein Kontakt mit den Feldern der Liste und zusätzlich:
 | `contact_details` | E-Mail, Telefon, Anschrift … oder `null`, siehe [Private Kontaktdaten](#private-kontaktdaten) |
 | `horses` | veröffentlichte Pferde, je Rolle (`breeder`, `owner`, `keeper`, `station`) eine Zeile, höchstens 200; `null` ohne `horses.view` |
 | `horses_truncated` | `true`, wenn es mehr als 200 sind |
+
+## Adressen der Addons
+
+Eingeschaltete Addons können eigene Adressen mitbringen. Sie beginnen mit
+`/api/v1/addons/` und dem Namen des Addons, und es gelten dieselben Regeln wie
+für alle anderen. Welche es auf einer Installation gibt, steht dort in
+`/api/openapi`.
+
+| Addon | Adresse | Inhalt | Rechte |
+|---|---|---|---|
+| `zuchtschau-ergebnisse` ab 1.4.0 | `/api/v1/addons/zuchtschau-ergebnisse/horses/{id}/results` | Zuchtschau- und Körungsergebnisse mit Teilwertungen | `horses.view` |
+
+Selbst eine anbieten: [Adressen in der
+JSON-API](plugin-development.md#adressen-in-der-json-api-168).
 
 ## `GET /api/horses`
 
@@ -561,7 +612,8 @@ einen Sammler; vorher nicht.
 
 Für Entwickler. Das Beispiel ergänzt `/api/v1/horses/{id}/registrations` mit
 den weiteren Lebensnummern eines Pferds und dazu ein eigenes Recht. Diese
-Adresse gibt es nicht, sie zeigt nur den Weg. Für eine eigene Adresse die Namen
+Adresse gibt es nicht, sie zeigt nur den Weg. In einem Addon geht es
+[einfacher](plugin-development.md#adressen-in-der-json-api-168). Für eine eigene Adresse die Namen
 ersetzen und die Schritte in derselben Reihenfolge gehen.
 
 Reicht ein vorhandenes Recht, etwa „Pferde → Lesen“, entfällt Schritt 1.
@@ -655,13 +707,9 @@ In `tests/Functional/ApiOpenApiTest.php` unter die letzte Zeile mit
 `$voll` ein `403`; dann einen dritten Schlüssel anlegen, bei dem das Recht
 einzeln genannt ist.
 
-Damit die Liste im Test nicht leer ist, in `bestandAnlegen()` über das
-`return`:
-
-```php
-        $db->prepare("INSERT INTO horse_registrations (horse_id, registration_number) VALUES (?, 'WEITERE-1')")->execute([$kind]);
-
-```
+Eine Lebensnummer legt `bestandAnlegen()` in derselben Datei schon an. Bei
+anderen Daten dort einen Datensatz ergänzen, sonst bleibt die Liste im Test
+leer.
 
 ### 6. Prüfen
 
@@ -699,9 +747,3 @@ Nach dem Update der Installation:
 
 Zurücknehmen: Haken bei der Gruppe entfernen. Das wirkt sofort auch für
 Schlüssel, die es schon gibt.
-
-## Was es noch nicht gibt
-
-**Prüfungen** (Leistungsprüfungen, Schauergebnisse) speichert der Kern nicht,
-das macht das Addon `zuchtschau-ergebnisse`. Eine Adresse dafür müsste das
-Addon mitbringen.

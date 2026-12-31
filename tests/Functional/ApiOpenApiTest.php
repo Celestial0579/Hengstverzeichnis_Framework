@@ -118,6 +118,11 @@ class ApiOpenApiTest extends FunctionalTestCase {
             ['/api/v1/horses/{id}/media', 2000000000, $voll, 404],
             ['/api/v1/horses/{id}/media', $pferd, null, 401],
 
+            ['/api/v1/horses/{id}/contacts', $pferd, $voll, 200],
+            ['/api/v1/horses/{id}/contacts', $pferd, $eng, 403],
+            ['/api/v1/horses/{id}/contacts', 2000000000, $voll, 404],
+            ['/api/v1/horses/{id}/contacts', $pferd, null, 401],
+
             ['/api/v1/contacts', '?search=' . $u, $voll, 200],
             ['/api/v1/contacts', '?is_breeder=2', $voll, 400],
             ['/api/v1/contacts', '', $eng, 403],
@@ -224,6 +229,10 @@ class ApiOpenApiTest extends FunctionalTestCase {
         $db->prepare("INSERT INTO horse_media (horse_id, type, file_name, video_url, caption, is_main) VALUES
             (?, 'image', '/uploads/horses/openapi.jpg', NULL, NULL, 1),
             (?, 'video', NULL, 'https://www.youtube.com/watch?v=x', 'Beschriftung', 0)")->execute([$kind, $kind]);
+
+        $db->prepare("INSERT INTO horse_registrations (horse_id, registration_number) VALUES (?, 'WEITERE-1')")->execute([$kind]);
+        $db->prepare("UPDATE horses SET description = 'Text', castration_date = '2003-04-05' WHERE id = ?")->execute([$kind]);
+        $db->prepare("INSERT INTO horse_persons (horse_id, role, origin_country, from_year, until_year) VALUES (?, 'keeper', 'NO', 2003, 2004)")->execute([$kind]);
 
         return ['pferd' => $kind, 'kontakt' => $kontakt, 'verschlossen' => $verschlossen];
     }

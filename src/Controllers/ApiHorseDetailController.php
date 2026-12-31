@@ -10,7 +10,7 @@ use App\Service\HorseMedia;
 use App\Service\PedigreeBuilder;
 
 /**
- * Einzelheiten zu einem Pferd: Stammbaum, Fotos und Videos.
+ * Einzelheiten zu einem Pferd: Stammbaum, Fotos und Videos, Kontakte.
  */
 class ApiHorseDetailController extends JsonApiController {
 
@@ -63,6 +63,72 @@ class ApiHorseDetailController extends JsonApiController {
     }
 
     /**
+     * GET /api/v1/horses/{id}/contacts - Züchter, Besitzer, Halter und
+     * Deckstationen mit ihrer `id`, damit eine App zum Kontakt springen kann.
+     *
+     * Dieselben Zeilen und Grenzen wie im Block "Zucht & Personen" der
+     * Pferdeseite (PublicController::horseDetail()): nur veröffentlichte
+     * Kontakte, von ihnen nur der Name, und der Name einer nicht
+     * veröffentlichten Station fällt auch als Freitextkopie weg (#122/#316).
+     */
+    public function contacts(int $id): void {
+        $this->requireApiKey();
+        $this->requirePermission('horses', 'view');
+        $this->requirePermission('contacts', 'view');
+        $this->requirePublishedHorse($id);
+
+        $db = Database::getInstance();
+        $stmt = $db->prepare("
+            SELECT 'station' AS role, bs.id, NULL AS from_year, NULL AS until_year, NULL AS origin_country,
+                   CASE WHEN h.breeding_station_id IS NULL THEN h.breeding_station ELSE bs.name END AS name,
+                   NULL AS station_id, NULL AS station_name
+            FROM horses h
+            LEFT JOIN contacts bs ON bs.id = h.breeding_station_id AND bs.deleted_at IS NULL AND bs.is_published = 1
+            WHERE h.id = ?
+        ");
+        $stmt->execute([$id]);
+        $zeilen = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+
+        $stmt = $db->prepare("
+            SELECT hp.role, p.id, p.name, hp.from_year, hp.until_year, hp.origin_country, bs.id AS station_id,
+                   CASE WHEN hp.station_contact_id IS NULL THEN hp.breeding_station_text ELSE bs.name END AS station_name
+            FROM horse_persons hp
+            LEFT JOIN contacts p ON p.id = hp.contact_id AND p.deleted_at IS NULL AND p.is_published = 1
+            LEFT JOIN contacts bs ON bs.id = hp.station_contact_id AND bs.deleted_at IS NULL AND bs.is_published = 1
+            WHERE hp.horse_id = ?
+            ORDER BY hp.from_year ASC, hp.id ASC
+        ");
+        $stmt->execute([$id]);
+        array_push($zeilen, ...$stmt->fetchAll(\PDO::FETCH_ASSOC));
+
+        $kontakte = [];
+        foreach ($zeilen as $zeile) {
+            $name = $zeile['name'] ?: null;
+            $station = $zeile['station_name'] ?: null;
+            $herkunft = $zeile['origin_country'] ?: null;
+            // Wie auf der Seite: Von einer Zeile, deren Kontakt nicht
+            // veröffentlicht ist, bleibt nichts übrig.
+            if ($name === null && $station === null && $herkunft === null) {
+                continue;
+            }
+            // Beim Züchter zeigt die Seite keine Jahre.
+            $jahr = static fn(mixed $wert): ?int => $wert && $zeile['role'] !== 'breeder' ? (int)$wert : null;
+            $kontakte[] = [
+                'role' => $zeile['role'],
+                'id' => $zeile['id'] !== null ? (int)$zeile['id'] : null,
+                'name' => $name,
+                'from_year' => $jahr($zeile['from_year']),
+                'until_year' => $jahr($zeile['until_year']),
+                'origin_country' => $herkunft,
+                'station_id' => $zeile['station_id'] !== null ? (int)$zeile['station_id'] : null,
+                'station_name' => $station,
+            ];
+        }
+
+        $this->respondJson(['data' => $kontakte]);
+    }
+
+    /**
      * Ein Pferd im Baum, Feld für Feld. Die Zeilen des PedigreeBuilder tragen
      * auch sire_id/dam_id und die Freitexte der Eltern; durchgereicht
      * verrieten sie die Kennung eines nicht veröffentlichten Vorfahren.
@@ -83,21 +149,10 @@ class ApiHorseDetailController extends JsonApiController {
         ];
     }
 
-    /**
-     * Schlüssel, Recht und ein veröffentlichtes Pferd. Unveröffentlicht und
-     * unbekannt ergeben dieselbe Antwort, damit sie nicht verrät, welche
-     * Kennungen vergeben sind.
-     */
+    /** Schlüssel, Recht und ein veröffentlichtes Pferd. */
     private function requireVisibleHorse(int $id): void {
         $this->requireApiKey();
         $this->requirePermission('horses', 'view');
-
-        $stmt = Database::getInstance()->prepare(
-            'SELECT 1 FROM horses WHERE id = ? AND deleted_at IS NULL AND is_published = 1'
-        );
-        $stmt->execute([$id]);
-        if ($stmt->fetchColumn() === false) {
-            $this->respondJson(['error' => 'not_found', 'message' => 'Kein Pferd mit dieser ID gefunden.'], 404);
-        }
+        $this->requirePublishedHorse($id);
     }
 }

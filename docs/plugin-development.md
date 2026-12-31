@@ -44,6 +44,7 @@ der Tabelle unten).
 plugins/<slug>/
   plugin.json      Manifest (Pflicht)
   Plugin.php         Einstiegspunkt (Pflicht, Dateiname konfigurierbar über "entry")
+  openapi.json       Beschreibung eigener API-Adressen (nur mit apiRoutes())
   ...                 Beliebige weitere Dateien, vom Plugin selbst verwaltet
 ```
 
@@ -732,6 +733,134 @@ class AdminPage extends BaseController {
 }
 ```
 
+## Adressen in der JSON-API (#168)
+
+Ein Addon kann seine Daten auch Programmen anbieten, etwa einer App. Dafür
+braucht es drei Dateien. Das Beispiel ist ein vollständiges Addon mit dem Slug
+`api-beispiel`; ein Test führt es genau so aus. Für ein eigenes Addon Slug,
+Namespace und Namen ersetzen.
+
+**1. `Plugin.php`** meldet die Adresse an:
+
+```php
+<?php
+namespace Plugin\ApiBeispiel;
+
+class Plugin {
+    public function apiRoutes(): array {
+        require_once __DIR__ . '/Api.php';
+        return [
+            [
+                'path' => '/horses/{id}/age',
+                'permission' => ['horses', 'view'],
+                'callback' => [Api::class, 'age'],
+            ],
+        ];
+    }
+}
+```
+
+**2. `Api.php`** beantwortet sie:
+
+```php
+<?php
+namespace Plugin\ApiBeispiel;
+
+use App\Controllers\JsonApiController;
+use App\Database;
+
+class Api extends JsonApiController {
+    public function age(int $id): void {
+        $this->requirePublishedHorse($id);
+
+        $stmt = Database::getInstance()->prepare('SELECT birth_year FROM horses WHERE id = ?');
+        $stmt->execute([$id]);
+        $jahr = $stmt->fetchColumn();
+        $this->respondJson(['data' => ['age' => $jahr ? (int)date('Y') - (int)$jahr : null]]);
+    }
+}
+```
+
+**3. `openapi.json`** beschreibt sie:
+
+```json
+{
+  "paths": {
+    "/horses/{id}/age": {
+      "get": {
+        "operationId": "getAge",
+        "summary": "Alter eines Pferds",
+        "description": "Nötige Rechte des Schlüssels: horses.view.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Das Alter in Jahren.",
+            "content": { "application/json": { "schema": {
+              "type": "object", "required": ["data"],
+              "properties": { "data": { "$ref": "#/components/schemas/Age" } }
+            } } }
+          },
+          "404": {
+            "description": "Nicht vorhanden oder nicht veröffentlicht.",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Age": {
+        "type": "object", "required": ["age"],
+        "properties": { "age": { "type": ["integer", "null"] } }
+      }
+    }
+  }
+}
+```
+
+Nach dem Aktivieren antwortet
+`/api/v1/addons/api-beispiel/horses/42/age`. Zum Ausprobieren siehe
+[api.md](api.md#schritt-für-schritt-ausprobieren).
+
+### Was der Kern übernimmt
+
+- **Die Adresse** beginnt immer mit `/api/v1/addons/<slug>`. Deshalb kann sie
+  nie mit einer des Kerns oder eines anderen Addons zusammenstoßen.
+- **Schlüssel und Recht** sind geprüft, bevor die Methode läuft. Das Recht ist
+  ein vorhandenes (`horses.view`, `contacts.view`) oder ein eigenes aus
+  [`permissions()`](#berechtigungen-66). Es ist Pflicht.
+- **Nur `GET`.** Die API liest, sie ändert nichts.
+- **Ist das Addon abgeschaltet**, antwortet die Adresse mit
+  `404 unknown_address` und fehlt in `/api/openapi`.
+- **`/api/openapi`** enthält die Beschreibung aller aktiven Addons. `401` und
+  `403` ergänzt der Kern, und eigene Schemas sowie die `operationId` bekommen
+  den Slug davor (`ApiBeispiel_Age`). Auf Schemas des Kerns wie `Problem` darf
+  die Datei verweisen.
+
+### Was das Addon selbst beachten muss
+
+- Nur ausgeben, was die Website ohne Anmeldung zeigt. Bei Pferden zuerst
+  `requirePublishedHorse($id)` aufrufen.
+- Private Kontaktdaten nie ausgeben. Namen von Kontakten nur, wenn sie
+  veröffentlicht sind **und** `$this->apiCan('contacts', 'view')` gilt.
+- Spalten einzeln nennen, nie `SELECT *`.
+- Die Klasse in eine eigene Datei legen und erst in `apiRoutes()` laden, wie im
+  Beispiel. Ältere Kerne rufen `apiRoutes()` nicht auf, dort läuft das Addon
+  dann ohne API weiter. `core_compatibility` muss dafür nicht steigen.
+- Adressen und Felder bleiben, wie sie sind; dazukommen dürfen neue. Es gelten
+  die [Regeln von `/api/v1`](api.md#regeln-von-apiv1). Für Listen gibt es
+  `readPage()` und `respondPage()`, für Parameter `checkQuery()`.
+
+| Was passiert | Ursache |
+|---|---|
+| `404 unknown_address` bei aktivem Addon | Der Eintrag in `apiRoutes()` ist unvollständig: `path` muss mit `/` beginnen und darf nur Kleinbuchstaben, Ziffern, Bindestriche und `{id}` enthalten, `permission` braucht Modul und Aktion, die Klasse muss von `JsonApiController` erben und die Methode öffentlich sein. |
+| Adresse geht, fehlt aber in `/api/openapi` | `openapi.json` fehlt, ist kein gültiges JSON, beschreibt nicht alle Adressen oder verweist ins Leere. Der Grund steht im PHP-Fehlerprotokoll. |
+| `403 forbidden` | Dem Schlüssel fehlt das Recht aus `permission`. |
+| `500 internal_error` | Fehler in der Methode, steht im PHP-Fehlerprotokoll. |
+
 ## Theming & Darkmode für Plugin-Seiten (Addons#66)
 
 **Plugin-Seiten rendern im zentralen Haupt-Layout** über
@@ -1078,7 +1207,8 @@ ohnehin keinen.
   protokolliert, statt den Request abzubrechen.
 - Plugin-Routen können ausschließlich unter `/plugin/<slug>/...` liegen
   (erzwungen durch `PluginManager`, siehe oben) und daher nie eine
-  Kern-Route überschreiben.
+  Kern-Route überschreiben. Dasselbe gilt in der JSON-API für
+  `/api/v1/addons/<slug>/...`; dort prüft der Kern auch Schlüssel und Recht.
 - Ein Plugin wird **nie automatisch geladen** — nur wenn ein Administrator
   es zuvor explizit unter `/admin/plugins` aktiviert hat (Tabelle `plugins`).
 - Über `permissions()` registrierte Aktionen können bestehende Berechtigungen

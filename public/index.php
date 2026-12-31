@@ -253,6 +253,7 @@ $router->get('/api/v1/horses/filters', [App\Controllers\ApiController::class, 'f
 $router->get('/api/v1/horses/{id}', [App\Controllers\ApiController::class, 'showV1']);
 $router->get('/api/v1/horses/{id}/pedigree', [App\Controllers\ApiHorseDetailController::class, 'pedigree']);
 $router->get('/api/v1/horses/{id}/media', [App\Controllers\ApiHorseDetailController::class, 'media']);
+$router->get('/api/v1/horses/{id}/contacts', [App\Controllers\ApiHorseDetailController::class, 'contacts']);
 $router->get('/api/v1/contacts', [App\Controllers\ApiContactController::class, 'index']);
 $router->get('/api/v1/contacts/{id}', [App\Controllers\ApiContactController::class, 'show']);
 $router->get('/api/v1/stats', [App\Controllers\StatsApiController::class, 'indexV1']);
@@ -529,6 +530,14 @@ foreach ($pluginManager->getPluginRoutes() as $pluginRoute) {
         // Ob ein Addon beim Aufruf etwas auslöst, weiß der Kern nicht.
         $router->get($pluginRoute['path'], $pluginRoute['callback'], head: false);
     }
+}
+
+// Adressen der Addons in der JSON-API, immer unter /api/v1/addons/<slug>/.
+// Schlüssel und Recht prüft AddonApi::aufruf(), bevor das Addon läuft.
+foreach ($pluginManager->getApiRoutes() as $apiRoute) {
+    $router->get($apiRoute['path'], static function (int ...$ids) use ($apiRoute): void {
+        App\Api\AddonApi::aufruf($apiRoute, ...$ids);
+    });
 }
 
 // Dispatch the request

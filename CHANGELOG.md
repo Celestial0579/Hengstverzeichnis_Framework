@@ -8,6 +8,11 @@ Breaking Changes sind jederzeit möglich).
 
 ## [Unreleased]
 
+### Sicherheit
+
+- `spomky-labs/cbor-php` auf 3.5.2. Verschachtelte CBOR-Daten konnten die
+  Passkey-Anmeldung lange rechnen lassen und viel Speicher belegen (mittel).
+
 ## [0.9.5] – 2027-01-01
 
 Schema-Schritt 35 läuft von selbst, die Kern-Linie bleibt 0.9. **Vor dem Update

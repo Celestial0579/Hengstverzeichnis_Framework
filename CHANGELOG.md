@@ -8,6 +8,14 @@ Breaking Changes sind jederzeit möglich).
 
 ## [Unreleased]
 
+## [0.9.5] – 2027-01-01
+
+Schema-Schritt 35 läuft von selbst, die Kern-Linie bleibt 0.9. **Vor dem Update
+prüfen, wer Container ohne eingebundene `config/db_config.php` betreibt:**
+Vertrauenswürdige Proxys und Tracking-Domains dort vorher notieren (siehe
+Geändert). Wer das Addon `datenmigration` nutzt, aktualisiert es auf 1.3.7,
+bevor er etwas importiert. Sonst kommen die Proxys des alten Servers mit.
+
 ### Hinzugefügt
 
 - **Addons können Adressen in der JSON-API mitbringen.** `apiRoutes()` meldet

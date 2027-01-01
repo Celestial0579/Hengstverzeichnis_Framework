@@ -26,6 +26,9 @@ class ApiContactController extends JsonApiController {
      * Kontakten: Die gibt es nur einzeln. Die Suche greift aus demselben
      * Grund nur auf Name und Ort - sonst ließe sich über die Trefferzahl
      * herausfinden, zu wem eine Telefonnummer gehört.
+     *
+     * Immer mit Schlüssel: Eine Liste aller Kontakte zeigt auch die Website
+     * niemandem ohne Anmeldung, dort führt der Weg über das Pferd.
      */
     public function index(): void {
         $this->requireApiKey();
@@ -79,8 +82,7 @@ class ApiContactController extends JsonApiController {
      * Die interne Notiz (contact_info) gibt die API niemandem.
      */
     public function show(int $id): void {
-        $this->requireApiKey();
-        $this->requirePermission('contacts', 'view');
+        $this->requireAccess('contacts', 'view');
 
         $kontakt = $this->ladeKontakt($id);
         if ($kontakt === null) {
@@ -119,7 +121,14 @@ class ApiContactController extends JsonApiController {
         if ($kontakt['contact_public'] || $this->apiCanExplicitly('contacts', 'internal')) {
             $stmt = $db->prepare('SELECT ' . implode(', ', ContactController::RELEASE_GATED_FIELDS) . " {$bedingung}");
             $stmt->execute([$id]);
-            $kontakt['details'] = $stmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+            $details = $stmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+            // Wie auf der Kontaktseite: Die alte Freitext-Anschrift gilt nur,
+            // solange die Einzelfelder leer sind. Sonst wäre sie womöglich überholt.
+            if ($details !== null && !$this->apiCanExplicitly('contacts', 'internal')
+                && trim($details['street'] . $details['house_number'] . $details['postal_code']) !== '') {
+                $details['address'] = null;
+            }
+            $kontakt['details'] = $details;
         }
 
         return $kontakt;

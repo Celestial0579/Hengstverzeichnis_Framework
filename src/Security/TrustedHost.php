@@ -19,7 +19,7 @@ namespace App\Security;
  * 2. Optionale Allowlist TRUSTED_HOSTS (kommagetrennte Hostnamen, Eintrag mit
  *    führendem Punkt = beliebige Subdomain, z. B. ".example.org"): Ist sie
  *    konfiguriert, wird jeder nicht gelistete Host verworfen. Konfiguration
- *    analog zu TRUSTED_PROXIES per Umgebungsvariable oder db_config.php
+ *    per Umgebungsvariable oder db_config.php
  *    (siehe config/config.php).
  *
  * Vorrang haben immer die explizit konfigurierte settings.base_url bzw. die

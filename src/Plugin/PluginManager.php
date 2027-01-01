@@ -23,6 +23,9 @@ use PDO;
  *   registriert - der Präfix wird vom PluginManager selbst vorangestellt,
  *   ein Plugin kann daher nie eine Kern-Route überschreiben oder sich als
  *   Kernfunktionalität ausgeben.
+ * - Adressen eines Plugins in der JSON-API liegen ebenso zwingend unter
+ *   `/api/v1/addons/<slug>/...`; Schlüssel und Recht prüft der Kern vor dem
+ *   Aufruf (siehe App\Api\AddonApi).
  * - CSRF-Prüfung und `checkAuth()`/`requireAdmin()` bleiben zentral in
  *   Router/BaseController verankert; ein Plugin-Hook läuft immer erst NACH
  *   diesen Prüfungen (siehe Aufrufstellen in den Controllern), kann sie also
@@ -170,6 +173,9 @@ final class PluginManager {
 
     /** @var array<int, array{method:string, path:string, callback:mixed, slug:string}> */
     private array $pluginRoutes = [];
+
+    /** @var array<string, array{slug:string, dir:string, path:string, permission:array{0:string, 1:string}, callback:array{0:class-string<\App\Controllers\JsonApiController>, 1:string}}> */
+    private array $apiRoutes = [];
 
     private bool $booted = false;
 
@@ -1024,6 +1030,17 @@ final class PluginManager {
             }
         }
 
+        // Adressen unter /api/v1/addons/<slug>/ (#168). Welche Einträge gelten,
+        // entscheidet App\Api\AddonApi.
+        if (method_exists($instance, 'apiRoutes')) {
+            foreach ((array)$instance->apiRoutes() as $route) {
+                $apiRoute = \App\Api\AddonApi::route($slug, $info['dir'], $route);
+                if ($apiRoute !== null) {
+                    $this->apiRoutes[$apiRoute['path']] ??= $apiRoute;
+                }
+            }
+        }
+
         if (method_exists($instance, 'permissions')) {
             foreach ((array)$instance->permissions() as $entry) {
                 $this->registerPluginPermission($entry);
@@ -1140,6 +1157,15 @@ final class PluginManager {
      */
     public function getPluginRoutes(): array {
         return $this->pluginRoutes;
+    }
+
+    /**
+     * Adressen der geladenen Addons in der JSON-API, siehe App\Api\AddonApi.
+     *
+     * @return array<int, array{slug:string, dir:string, path:string, permission:array{0:string, 1:string}, callback:array{0:class-string<\App\Controllers\JsonApiController>, 1:string}}>
+     */
+    public function getApiRoutes(): array {
+        return array_values($this->apiRoutes);
     }
 
     /**

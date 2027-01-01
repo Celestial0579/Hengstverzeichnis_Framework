@@ -40,6 +40,13 @@ if (
             http_response_code(503);
             header('Retry-After: 30');
             header('Cache-Control: no-store');
+            // Wie App\Service\Gesundheit, ebenfalls ohne Klassen.
+            if (strtok((string)($_SERVER['REQUEST_URI'] ?? ''), '?') === '/health') {
+                header('Content-Type: text/plain; charset=utf-8');
+                header('Expires: 0');
+                echo 'nicht ok';
+                exit;
+            }
             // Wie App\Api\Problem, hier ohne Klassen: Der Codebaum ist gerade
             // keiner, aus dem sich etwas laden ließe.
             if (str_starts_with((string)($_SERVER['REQUEST_URI'] ?? ''), '/api/v1/')) {
@@ -87,7 +94,21 @@ spl_autoload_register(function ($class) {
 // Und VOR config.php, weil ab hier alles verfuegbar sein soll.
 \App\Bootstrap\VendorAutoload::laden(__DIR__);
 
+// Gesundheitsseite: ohne Sitzung (HV_OHNE_SITZUNG liest config.php), ohne
+// Plugins und VOR dem Wartungs-Guard - warum der Wartungsmodus hier nicht als
+// Störung zählt, steht in App\Service\Gesundheit.
+$hvGesundheit = strtok((string)($_SERVER['REQUEST_URI'] ?? '/'), '?') === '/health';
+if ($hvGesundheit) {
+    define('HV_OHNE_SITZUNG', true);
+}
+
 require_once __DIR__ . '/../config/config.php';
+
+if ($hvGesundheit) {
+    \App\Service\Gesundheit::antworten();
+    exit;
+}
+unset($hvGesundheit);
 
 // Wartungsmodus (#232): Muss unmittelbar nach config.php stehen - also VOR
 // Plugin-Boot, Router-Aufbau und jedem Datenbank-Zugriff. Der Marker
@@ -229,8 +250,8 @@ $router->get('/person', [App\Controllers\PublicController::class, 'personRedirec
 $router->get('/media/horse-image', [App\Controllers\MediaController::class, 'horseImage']); // Requires ?id=
 $router->get('/media/horse-media', [App\Controllers\MediaController::class, 'horseMedia']); // Requires ?id= (#339)
 
-// Read-only-JSON-API für Katalogdaten (#47, siehe docs/api.md). Zugriff nur
-// mit gültigem API-Schlüssel im Authorization-Header (App\Security\ApiKey).
+// Read-only-JSON-API für Katalogdaten (#47, siehe docs/api.md). Diese Adressen
+// ohne Version nur mit gültigem API-Schlüssel (App\Security\ApiKey).
 $router->get('/api/horses', [App\Controllers\ApiController::class, 'index']);
 $router->get('/api/horses/show', [App\Controllers\ApiController::class, 'show']); // Requires ?ueln=
 
@@ -246,13 +267,15 @@ $router->get('/api/openapi', [App\Controllers\ApiDescriptionController::class, '
 
 // Fassung 1 der API (siehe docs/api.md). Diese Adressen und ihre Felder
 // bleiben, wie sie sind: Neues darf dazukommen, eine Änderung, die Programme
-// stört, bekommt /api/v2. Die drei Adressen ohne Version oben bleiben für
+// stört, bekommt /api/v2. Ohne Schlüssel gilt hier die Gast-Gruppe, außer bei
+// der Kontaktliste und den Zeitreihen. Die drei Adressen ohne Version oben bleiben für
 // bestehende Anbindungen unverändert.
 $router->get('/api/v1/horses', [App\Controllers\ApiController::class, 'listV1']);
 $router->get('/api/v1/horses/filters', [App\Controllers\ApiController::class, 'filtersV1']);
 $router->get('/api/v1/horses/{id}', [App\Controllers\ApiController::class, 'showV1']);
 $router->get('/api/v1/horses/{id}/pedigree', [App\Controllers\ApiHorseDetailController::class, 'pedigree']);
 $router->get('/api/v1/horses/{id}/media', [App\Controllers\ApiHorseDetailController::class, 'media']);
+$router->get('/api/v1/horses/{id}/contacts', [App\Controllers\ApiHorseDetailController::class, 'contacts']);
 $router->get('/api/v1/contacts', [App\Controllers\ApiContactController::class, 'index']);
 $router->get('/api/v1/contacts/{id}', [App\Controllers\ApiContactController::class, 'show']);
 $router->get('/api/v1/stats', [App\Controllers\StatsApiController::class, 'indexV1']);
@@ -447,6 +470,8 @@ $router->post('/admin/horses/publish', [App\Controllers\HorseController::class, 
 // Suchendpunkt fuer Pferde (#341). Sieben Addons brachten je eine eigene
 // Kopie mit; der Kern liefert jetzt eine - samt /js/horse-search.js.
 $router->get('/admin/horses/search', [App\Controllers\HorseSearchController::class, 'search']);
+// Dasselbe für die Kontakte im Pferdeformular.
+$router->get('/admin/horses/contact-search', [App\Controllers\HorseSearchController::class, 'contacts']);
 
 $router->get('/admin/matches', [App\Controllers\HorseController::class, 'matches']);
 $router->post('/admin/matches/link', [App\Controllers\HorseController::class, 'linkMatch']);
@@ -529,6 +554,14 @@ foreach ($pluginManager->getPluginRoutes() as $pluginRoute) {
         // Ob ein Addon beim Aufruf etwas auslöst, weiß der Kern nicht.
         $router->get($pluginRoute['path'], $pluginRoute['callback'], head: false);
     }
+}
+
+// Adressen der Addons in der JSON-API, immer unter /api/v1/addons/<slug>/.
+// Schlüssel und Recht prüft AddonApi::aufruf(), bevor das Addon läuft.
+foreach ($pluginManager->getApiRoutes() as $apiRoute) {
+    $router->get($apiRoute['path'], static function (int ...$ids) use ($apiRoute): void {
+        App\Api\AddonApi::aufruf($apiRoute, ...$ids);
+    });
 }
 
 // Dispatch the request

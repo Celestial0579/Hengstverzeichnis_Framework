@@ -61,11 +61,7 @@ class HorseSearchController extends BaseController {
             $this->jsonAntwort([]);
         }
 
-        // `%` und `_` sind in LIKE Platzhalter. Ohne Maskierung wäre `%` eine
-        // Suche nach "alles" - der Deckel oben fängt das ab, aber die Anfrage
-        // liefe trotzdem über den Gesamtbestand. `\` muss zuerst maskiert
-        // werden, sonst maskiert es die gerade eingefügten Maskierungen.
-        $muster = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $suche) . '%';
+        $muster = self::likeMuster($suche);
 
         $bedingungen = ['h.deleted_at IS NULL'];
         $werte = [];
@@ -144,6 +140,50 @@ class HorseSearchController extends BaseController {
         }
 
         $this->jsonAntwort($treffer);
+    }
+
+    /**
+     * GET /admin/horses/contact-search?q=...
+     *
+     * Kontakte für die Verlaufszeilen des Pferdeformulars, mit demselben
+     * Deckel wie bei den Pferden. Antwort: [{"id": 7, "label": "Hof Nord"}, ...]
+     *
+     * RECHTE wie bei der Auswahlliste, die das ersetzt: Wer Pferde anlegen
+     * oder bearbeiten darf, konnte dort jeden Kontakt außerhalb des
+     * Papierkorbs wählen, auch ohne `contacts`.`view`. Geliefert wird
+     * deshalb auch hier nur der Name.
+     */
+    public function contacts(): void {
+        $this->checkAuth();
+        if (!$this->hasPermission('horses', 'edit') && !$this->hasPermission('horses', 'create')) {
+            $this->jsonAntwort(['error' => 'forbidden'], 403);
+        }
+
+        $suche = trim((string)($_GET['q'] ?? ''));
+        if (mb_strlen($suche) < self::MIN_ZEICHEN) {
+            $this->jsonAntwort([]);
+        }
+
+        $stmt = Database::getInstance()->prepare(
+            'SELECT id, name FROM contacts WHERE deleted_at IS NULL AND name LIKE ?'
+            . ' ORDER BY name ASC, id ASC LIMIT ' . self::MAX_TREFFER
+        );
+        $stmt->execute([self::likeMuster($suche)]);
+
+        $this->jsonAntwort(array_map(
+            static fn(array $zeile): array => ['id' => (int)$zeile['id'], 'label' => (string)$zeile['name']],
+            $stmt->fetchAll(PDO::FETCH_ASSOC)
+        ));
+    }
+
+    /**
+     * `%` und `_` sind in LIKE Platzhalter. Ohne Maskierung wäre `%` eine
+     * Suche nach "alles" - der Deckel oben fängt das ab, aber die Anfrage
+     * liefe trotzdem über den Gesamtbestand. `\` muss zuerst maskiert
+     * werden, sonst maskiert es die gerade eingefügten Maskierungen.
+     */
+    private static function likeMuster(string $suche): string {
+        return '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $suche) . '%';
     }
 
     /**

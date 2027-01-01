@@ -655,10 +655,22 @@ Session-Cookies. Details siehe [README.md](../README.md#reverse-proxy--client-ip
 als auch – für Deployments ohne zuverlässige Env-Var-Weitergabe, z. B.
 klassisches Webhosting – über **Admin → Systemeinstellungen** im Browser
 konfigurieren (`AdminController::updateSystemSettings()`, validiert über
-`ClientIp::isValidProxyEntry()`, gespeichert in `config/db_config.php` über
-`SetupController::writeDbConfigValue()`). `config/config.php` löst die
-Konstante `TRUSTED_PROXIES` aus Env-Variable **oder** `db_config.php` auf,
-bevor `ClientIp` sie liest.
+`ClientIp::isValidProxyEntry()`, gespeichert in der Tabelle `settings`).
+`config/config.php` löst die Konstante `TRUSTED_PROXIES` über
+`App\Service\GemeinsameEinstellungen` auf, bevor `ClientIp` sie liest;
+`TRACKING_DOMAINS` geht denselben Weg:
+
+1. Umgebungsvariable, auch eine leere. Die Datenbank wird dafür nicht gefragt.
+2. Zeile in `settings`, auch eine leere.
+3. Fehlt die Zeile: Altwert aus `config/db_config.php`, der dabei einmalig in
+   `settings` übernommen wird.
+
+**Ist die Datenbank nicht lesbar, gilt ohne Umgebungsvariable der leere Wert:
+Es wird keinem Proxy geglaubt.** Auf die Datei wird bewusst nicht
+zurückgefallen, dort kann ein Proxy stehen, dem inzwischen das Vertrauen
+entzogen wurde. Dasselbe gilt im Wartungsmodus, weil die Tabelle dann
+womöglich gerade ersetzt wird. Hinter einem Proxy erscheint in dieser Zeit die
+Proxy-Adresse als Absender, und die Hinweisseite kommt in der Standardsprache.
 
 `db_config.php` trägt APP_KEY und DB-Passwort und wird deshalb **atomar**
 geschrieben (`App\Helper\AtomicFile`, Audit N56): exklusiv angelegte
@@ -931,7 +943,7 @@ bisherigen Rückfall.
 optional `:Port`, keine Sonderzeichen) und prüft ihn gegen die optionale
 Allowlist `TRUSTED_HOSTS` (kommagetrennte Hostnamen; führender Punkt =
 beliebige Subdomain, z. B. `.example.org`; Konfiguration per
-Umgebungsvariable oder `db_config.php`, analog `TRUSTED_PROXIES`). Die rein
+Umgebungsvariable oder `db_config.php`). Die rein
 syntaktische Prüfung schützt vor Header-Injection, nicht vor einer fremden,
 aber gültigen Domain – deshalb reicht sie ohne Allowlist nicht für
 Token-Links.
@@ -975,7 +987,7 @@ Login-Methode neben dem lokalen Login — mit zwei Betriebsarten:
   vollständiger `OIDC_*`-Konfiguration hat der generische Modus Vorrang.
 
 Strikt opt-in: Ohne vollständige Konfiguration eines der beiden Modi
-(Umgebungsvariable oder `db_config.php`, analog `TRUSTED_PROXIES`) sind die
+(Umgebungsvariable oder `db_config.php`) sind die
 Routen `/auth/entra*` nicht erreichbar und der Login-Button erscheint nicht.
 
 - **Kein Auto-Provisioning:** SSO meldet ausschließlich bestehende lokale

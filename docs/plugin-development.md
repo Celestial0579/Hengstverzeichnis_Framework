@@ -44,6 +44,7 @@ der Tabelle unten).
 plugins/<slug>/
   plugin.json      Manifest (Pflicht)
   Plugin.php         Einstiegspunkt (Pflicht, Dateiname konfigurierbar über "entry")
+  openapi.json       Beschreibung eigener API-Adressen (nur mit apiRoutes())
   ...                 Beliebige weitere Dateien, vom Plugin selbst verwaltet
 ```
 
@@ -499,9 +500,9 @@ schickt es in einem Zug ab.
 Braucht das Widget eine gelockerte Content-Security-Policy (externes Skript,
 `<iframe>`), reicht es nicht, es zu rendern: Die Policy in `config/config.php`
 kennt `default-src 'self'` und kein `frame-src`, der Browser blockiert das
-Widget sonst lautlos. Die Origins gehören nach dem Muster von
-`TRACKING_DOMAINS` in `config/db_config.php` (siehe
-`SetupController::writeDbConfigValue()`).
+Widget sonst lautlos. Die Origins gehören als `captcha_domains` in
+`config/db_config.php` (siehe `SetupController::writeDbConfigValue()`) oder
+in die Umgebungsvariable `CAPTCHA_DOMAINS`.
 
 **Wichtig zu `horse.before_save`:** Da ein fehlgeschlagener Hook-Aufruf den
 Kern-Workflow nicht blockieren darf (siehe Sicherheitsmodell unten), kann
@@ -731,6 +732,156 @@ class AdminPage extends BaseController {
     }
 }
 ```
+
+## Adressen in der JSON-API (#168)
+
+Ein Addon kann seine Daten auch Programmen anbieten, etwa einer App. Dafür
+braucht es vier Dateien. Das Beispiel ist ein vollständiges Addon mit dem Slug
+`api-beispiel`; ein Test führt es genau so aus. Für ein eigenes Addon Slug,
+Namespace und Namen ersetzen.
+
+**1. `plugin.json`** ist das [Manifest](#manifest-pluginjson):
+
+```json
+{
+    "slug": "api-beispiel",
+    "name": "API-Beispiel",
+    "version": "1.0.0",
+    "core_compatibility": ">=0.9.0",
+    "core_supported_max": "0.9",
+    "description": "Liefert Programmen das Alter eines Pferds.",
+    "author": "...",
+    "entry": "Plugin.php"
+}
+```
+
+**2. `Plugin.php`** meldet die Adresse an:
+
+```php
+<?php
+namespace Plugin\ApiBeispiel;
+
+class Plugin {
+    public function apiRoutes(): array {
+        require_once __DIR__ . '/Api.php';
+        return [
+            [
+                'path' => '/horses/{id}/age',
+                'permission' => ['horses', 'view'],
+                'callback' => [Api::class, 'age'],
+            ],
+        ];
+    }
+}
+```
+
+**3. `Api.php`** beantwortet sie:
+
+```php
+<?php
+namespace Plugin\ApiBeispiel;
+
+use App\Controllers\JsonApiController;
+use App\Database;
+
+class Api extends JsonApiController {
+    public function age(int $id): void {
+        $this->requirePublishedHorse($id);
+
+        $stmt = Database::getInstance()->prepare('SELECT birth_year FROM horses WHERE id = ?');
+        $stmt->execute([$id]);
+        $jahr = $stmt->fetchColumn();
+        $this->respondJson(['data' => ['age' => $jahr ? (int)date('Y') - (int)$jahr : null]]);
+    }
+}
+```
+
+**4. `openapi.json`** beschreibt sie:
+
+```json
+{
+  "paths": {
+    "/horses/{id}/age": {
+      "get": {
+        "operationId": "getAge",
+        "summary": "Alter eines Pferds",
+        "description": "Nötige Rechte des Schlüssels: horses.view.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Das Alter in Jahren.",
+            "content": { "application/json": { "schema": {
+              "type": "object", "required": ["data"],
+              "properties": { "data": { "$ref": "#/components/schemas/Age" } }
+            } } }
+          },
+          "404": {
+            "description": "Nicht vorhanden oder nicht veröffentlicht.",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Age": {
+        "type": "object", "required": ["age"],
+        "properties": { "age": { "type": ["integer", "null"] } }
+      }
+    }
+  }
+}
+```
+
+Die Dateien kommen in den Ordner `plugins/api-beispiel/`. Nach dem Aktivieren
+unter `/admin/plugins` antwortet ab Kern 0.9.5
+`/api/v1/addons/api-beispiel/horses/42/age`. Zum Ausprobieren siehe
+[api.md](api.md#schritt-für-schritt-ausprobieren).
+
+### Was der Kern übernimmt
+
+- **Die Adresse** beginnt immer mit `/api/v1/addons/<slug>`. Deshalb kann sie
+  nie mit einer des Kerns oder eines anderen Addons zusammenstoßen.
+- **Das Recht** ist geprüft, bevor die Methode läuft: am Schlüssel oder, ohne
+  Schlüssel, an der Gruppe „Gast (Öffentlich)“, wie auf der Website. Es ist
+  ein vorhandenes (`horses.view`, `contacts.view`) oder ein eigenes aus
+  [`permissions()`](#berechtigungen-66), und es ist Pflicht. Ohne Schlüssel
+  bremst der Kern auch zu viele Abrufe.
+- **Nur `GET`.** Die API liest, sie ändert nichts.
+- **Ist das Addon abgeschaltet**, antwortet die Adresse mit
+  `404 unknown_address` und fehlt in `/api/openapi`.
+- **`/api/openapi`** enthält die Beschreibung aller aktiven Addons. `401` und
+  `403` ergänzt der Kern, und eigene Schemas sowie die `operationId` bekommen
+  den Slug davor (`ApiBeispiel_Age`). Auf Schemas des Kerns wie `Problem` darf
+  die Datei verweisen.
+
+### Was das Addon selbst beachten muss
+
+- Nur ausgeben, was die Website ohne Anmeldung zeigt. Bei Pferden zuerst
+  `requirePublishedHorse($id)` aufrufen.
+- Blendet das Addon etwas auf der Website für Gäste aus
+  ([`features()`](#zusatzfunktionen-mit-admin-konfigurierbarer-sichtbarkeit-57)),
+  ein eigenes Recht als `permission` nehmen, das Gäste nicht haben.
+- Private Kontaktdaten nie ausgeben. Namen von Kontakten nur, wenn sie
+  veröffentlicht sind **und** `$this->apiCan('contacts', 'view')` gilt.
+- Spalten einzeln nennen, nie `SELECT *`.
+- Die Klasse in eine eigene Datei legen und erst in `apiRoutes()` laden, wie im
+  Beispiel. Ältere Kerne rufen `apiRoutes()` nicht auf, dort läuft das Addon
+  dann ohne API weiter. `core_compatibility` muss dafür nicht steigen.
+- Adressen und Felder bleiben, wie sie sind; dazukommen dürfen neue. Es gelten
+  die [Regeln von `/api/v1`](api.md#regeln-von-apiv1). Für Listen gibt es
+  `readPage()` und `respondPage()`, für Parameter `checkQuery()`.
+
+| Was passiert | Ursache |
+|---|---|
+| `404 unknown_address` bei aktivem Addon | Der Eintrag in `apiRoutes()` ist unvollständig: `path` muss mit `/` beginnen und darf nur Kleinbuchstaben, Ziffern, Bindestriche und `{id}` enthalten, `permission` braucht Modul und Aktion, die Klasse muss von `JsonApiController` erben und die Methode öffentlich sein. |
+| Adresse geht, fehlt aber in `/api/openapi` | `openapi.json` fehlt, ist kein gültiges JSON, beschreibt nicht alle Adressen oder verweist ins Leere. Der Grund steht im PHP-Fehlerprotokoll. |
+| `403 forbidden` | Dem Schlüssel fehlt das Recht aus `permission`. |
+| `401 guest_access_off` | Ohne Schlüssel abgerufen, und die Gast-Gruppe hat das Recht nicht. |
+| `500 internal_error` | Fehler in der Methode, steht im PHP-Fehlerprotokoll. |
 
 ## Theming & Darkmode für Plugin-Seiten (Addons#66)
 
@@ -1078,7 +1229,8 @@ ohnehin keinen.
   protokolliert, statt den Request abzubrechen.
 - Plugin-Routen können ausschließlich unter `/plugin/<slug>/...` liegen
   (erzwungen durch `PluginManager`, siehe oben) und daher nie eine
-  Kern-Route überschreiben.
+  Kern-Route überschreiben. Dasselbe gilt in der JSON-API für
+  `/api/v1/addons/<slug>/...`; dort prüft der Kern auch das Recht.
 - Ein Plugin wird **nie automatisch geladen** — nur wenn ein Administrator
   es zuvor explizit unter `/admin/plugins` aktiviert hat (Tabelle `plugins`).
 - Über `permissions()` registrierte Aktionen können bestehende Berechtigungen
@@ -1197,12 +1349,26 @@ einen Endpunkt, der für eine Auswahlliste gedacht ist.
 | `data-geschlecht` | `stallion` · `mare` · `gelding` — für Formulare, die nur Väter oder nur Mütter anbieten |
 | `data-rolle` | `breeder` · `owner` · `keeper` — nur Pferde mit einer Zuordnung dieser Rolle |
 | `data-nur-mit-farbe` | `1` — nur Pferde mit erfasster Farbe (Farbvererbung) |
+| `data-endpunkt` | Andere Suchadresse mit derselben Antwortform, Standard `/admin/horses/search` |
+| `data-auswahl-behalten` | `1` — ein schon gewählter Eintrag bleibt beim Suchen gewählt, auch ohne Treffer; Enter schickt das Formular nicht ab |
 
 Später eingefügte Felder verdrahtet `HvPferdesuche.verdrahten(element)`.
 
 Die Datei entprellt Tastendrucke, verwirft veraltete Antworten und leert die
 Liste bei einem Fehler — **sie lässt die alte Auswahl nicht stehen**, denn eine
 Liste, die zu einem früheren Suchbegriff gehört, sieht aus wie ein Ergebnis.
+Ausnahme: `data-auswahl-behalten`.
+
+### Kontakte im Pferdeformular
+
+`GET /admin/horses/contact-search?q=<mindestens 2 Zeichen>` liefert Kontakte
+in derselben Form, höchstens 50, nur `id` und Name, ohne Papierkorb. Verlangt
+`horses.create` oder `horses.edit` — wie das Formular, das bisher alle Kontakte
+als Liste enthielt.
+
+Von Hand: im Pferdeformular mindestens zwei Buchstaben des Namens in „Kontakt
+suchen“ tippen, dann darunter den Treffer wählen. Der bisher gewählte Kontakt
+bleibt gewählt, bis ein anderer oder der leere Eintrag gewählt wird.
 
 ## Zeitgesteuerte Aufgaben (Scheduler)
 

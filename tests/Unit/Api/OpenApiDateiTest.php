@@ -49,10 +49,16 @@ class OpenApiDateiTest extends TestCase {
         $this->assertSame($routen, $datei);
     }
 
-    /** Ohne Schlüssel gibt es nur die Beschreibung selbst. */
-    public function testNurDieBeschreibungKommtOhneSchluesselAus(): void {
+    /**
+     * Was einen Schlüssel braucht, steht hier noch einmal: Eine neue Adresse
+     * ist ohne `security` als frei beschrieben und muss dann requireAccess()
+     * benutzen. Den echten Abruf prüft ApiOpenApiTest.
+     */
+    private const NUR_MIT_SCHLUESSEL = ['/api/horses', '/api/horses/show', '/api/stats', '/api/v1/contacts', '/api/v1/stats'];
+
+    public function testWasEinenSchluesselBraucht(): void {
         $dokument = self::pruefer()->dokument();
-        $this->assertEquals([(object)['apiKey' => []]], $dokument->security);
+        $this->assertEquals([new \stdClass(), (object)['apiKey' => []]], $dokument->security);
 
         $kennungen = [];
         foreach (get_object_vars($dokument->paths) as $pfad => $eintrag) {
@@ -62,7 +68,11 @@ class OpenApiDateiTest extends TestCase {
                     $this->assertSame([], $operation->security);
                     continue;
                 }
-                $this->assertObjectNotHasProperty('security', $operation, $pfad);
+                $this->assertEquals(
+                    in_array($pfad, self::NUR_MIT_SCHLUESSEL, true) ? [(object)['apiKey' => []]] : null,
+                    $operation->security ?? null,
+                    $pfad
+                );
                 $this->assertObjectHasProperty('401', $operation->responses, $pfad);
             }
         }

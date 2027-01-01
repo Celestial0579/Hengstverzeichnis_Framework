@@ -42,7 +42,7 @@ final class SchemaMigrator {
      * Migrationsschritt ist idempotent, ein Erhöhen der Version lässt also
      * gefahrlos alle Schritte erneut laufen.
      */
-    public const SCHEMA_VERSION = 34; // 34: generierte Suchspalten horses.name_soundex/name_prefix3/image_basename und horse_media.file_basename samt Indizes (#507, #509); 33: idx_horses_created für /api/stats; 32: Hauptbild-Backfill 339b (Audit M40/N69); 31: Schutzdateien unter public/uploads (Audit N19); 30: Wiederfreigabe-Vermerk plugins.pending_reason/pending_marker (Audit N63); 29: Metadaten der Bestandsfotos entfernen (Audit M21/N81); 28: DSGVO-Nachführung des Bestands (Audit M11/M23/N45/N17); 27: idx_horses_color/idx_horses_breed um is_published erweitert (Audit N12)
+    public const SCHEMA_VERSION = 35; // 35: api_guest_requests (#168); 34: generierte Suchspalten horses.name_soundex/name_prefix3/image_basename und horse_media.file_basename samt Indizes (#507, #509); 33: idx_horses_created für /api/stats; 32: Hauptbild-Backfill 339b (Audit M40/N69); 31: Schutzdateien unter public/uploads (Audit N19); 30: Wiederfreigabe-Vermerk plugins.pending_reason/pending_marker (Audit N63); 29: Metadaten der Bestandsfotos entfernen (Audit M21/N81); 28: DSGVO-Nachführung des Bestands (Audit M11/M23/N45/N17); 27: idx_horses_color/idx_horses_breed um is_published erweitert (Audit N12)
 
     /**
      * Wie lange ein Lauf auf die Migrationssperre eines anderen Prozesses
@@ -3265,6 +3265,15 @@ final class SchemaMigrator {
             `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (`kind`, `left_id`, `right_id`),
             INDEX `idx_match_labels_kind_label` (`kind`, `label`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        // Zähler für Abrufe der JSON-API ohne Schlüssel (#168, SCHEMA_VERSION 35).
+        $createTable('api_guest_requests', "CREATE TABLE IF NOT EXISTS `api_guest_requests` (
+            `client` VARCHAR(64) NOT NULL,
+            `window_start` INT UNSIGNED NOT NULL,
+            `hits` INT UNSIGNED NOT NULL DEFAULT 1,
+            PRIMARY KEY (`client`, `window_start`),
+            INDEX `idx_api_guest_requests_window` (`window_start`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
         // Reset-Token liegen nur noch als SHA-256-Abdruck in der Tabelle

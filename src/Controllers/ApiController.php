@@ -17,7 +17,7 @@ use App\Service\HorseSearchSql;
  * Sichtbarkeit wird auch hier erzwungen: nur veröffentlichte Pferde
  * (is_published).
  *
- * Zugriff NUR mit gültigem API-Schlüssel: kein anonymer Zugriff, Schlüssel
+ * Die Adressen ohne Version verlangen immer einen Schlüssel: Schlüssel
  * ausschließlich über den `Authorization: Bearer ...`-Header, und ein
  * Schlüssel darf höchstens das, was sein Besitzer aktuell selbst darf. Die
  * Begründungen dazu stehen an einer Stelle, in JsonApiController - dort auch
@@ -106,8 +106,7 @@ class ApiController extends JsonApiController {
      * `q_color` genau.
      */
     public function listV1(): void {
-        $this->requireApiKey();
-        $this->requirePermission('horses', 'view');
+        $this->requireAccess('horses', 'view');
         $this->checkQuery(array_fill_keys([
             'search', 'q_name', 'q_ueln', 'q_color', 'q_breed', 'q_description', 'q_sire', 'q_dam', ...self::KONTAKTFILTER,
         ], 'text') + array_fill_keys([
@@ -139,13 +138,12 @@ class ApiController extends JsonApiController {
         $total = (int)$stmt->fetchColumn();
         $horses = $this->ladePferde($bau, $whereSql, $bindings, $perPage, ($page - 1) * $perPage);
 
-        $this->respondPage(array_map([$this, 'transform'], $horses), $page, $perPage, $total);
+        $this->respondPage(array_map([$this, 'transformV1'], $horses), $page, $perPage, $total);
     }
 
     /** GET /api/v1/horses/{id} */
     public function showV1(int $id): void {
-        $this->requireApiKey();
-        $this->requirePermission('horses', 'view');
+        $this->requireAccess('horses', 'view');
 
         $horses = $this->ladePferde(
             new HorseSearchSql(true, $this->apiCan('contacts', 'view')),
@@ -158,7 +156,27 @@ class ApiController extends JsonApiController {
             $this->respondJson(['error' => 'not_found', 'message' => 'Kein Pferd mit dieser ID gefunden.'], 404);
         }
 
-        $this->respondJson(['data' => $this->transform($horses[0])]);
+        $this->respondJson(['data' => $this->transformV1($horses[0]) + $this->nurEinzeln($id)]);
+    }
+
+    /**
+     * Felder, die nur das einzelne Pferd trägt, wie auf seiner Seite.
+     *
+     * @return array{description: ?string, castration_date: ?string, registrations: array<int, string>}
+     */
+    private function nurEinzeln(int $id): array {
+        $db = Database::getInstance();
+        $stmt = $db->prepare('SELECT description, castration_date FROM horses WHERE id = ?');
+        $stmt->execute([$id]);
+        $zeile = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $stmt = $db->prepare('SELECT registration_number FROM horse_registrations WHERE horse_id = ? ORDER BY sort_order ASC, id ASC');
+        $stmt->execute([$id]);
+
+        return [
+            'description' => ($zeile['description'] ?? '') ?: null,
+            'castration_date' => $zeile['castration_date'] ?? null,
+            'registrations' => $stmt->fetchAll(\PDO::FETCH_COLUMN),
+        ];
     }
 
     /**
@@ -168,8 +186,7 @@ class ApiController extends JsonApiController {
      * Farbbezeichnungen raten. Nur Werte veröffentlichter Pferde.
      */
     public function filtersV1(): void {
-        $this->requireApiKey();
-        $this->requirePermission('horses', 'view');
+        $this->requireAccess('horses', 'view');
 
         $werte = [];
         foreach (['color', 'breed'] as $spalte) {
@@ -278,11 +295,14 @@ class ApiController extends JsonApiController {
                 CASE WHEN h.breeding_station_id IS NOT NULL AND bs.id IS NULL
                      THEN NULL ELSE h.breeding_station END AS breeding_station,
                 bs.name AS station_name,
-                sire.name AS linked_sire_name, sire.ueln AS linked_sire_ueln,
+                h.sire_id, h.dam_id,
+                sire.id AS linked_sire_id, sire.name AS linked_sire_name, sire.ueln AS linked_sire_ueln,
                 h.sire_name AS unlinked_sire_name, h.sire_ueln AS unlinked_sire_ueln,
-                dam.name AS linked_dam_name, dam.ueln AS linked_dam_ueln,
+                dam.id AS linked_dam_id, dam.name AS linked_dam_name, dam.ueln AS linked_dam_ueln,
                 h.dam_name AS unlinked_dam_name, h.dam_ueln AS unlinked_dam_ueln,
-                hpx.breeder_name, hpx.owner_name
+                hpx.breeder_name, hpx.owner_name,
+                (SELECT GROUP_CONCAT(hr.registration_number ORDER BY hr.sort_order ASC, hr.id ASC SEPARATOR ' / ')
+                 FROM horse_registrations hr WHERE hr.horse_id = h.id) AS registration_numbers
             {$bau->joinSql()}
             {$bau->personAggregateJoin()}
             WHERE {$whereSql}
@@ -439,4 +459,33 @@ class ApiController extends JsonApiController {
         ];
     }
 
+    /**
+     * Wie transform(), Vater und Mutter zusätzlich mit ihrer `id`. Sie ist
+     * null, wenn der Elternteil nur als Text hinterlegt oder nicht
+     * veröffentlicht ist: Dann trifft schon der JOIN nichts. Die Adressen ohne
+     * Version behalten ihre Felder.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function transformV1(array $row): array {
+        $pferd = $this->transform($row);
+        // Ohne Schlüssel wie im Katalog: `foreign_ueln` wird nicht mehr gepflegt
+        // und gilt nur ohne eigene Zeilen in horse_registrations.
+        if ($this->apiKey === null) {
+            $pferd['foreign_ueln'] = $row['registration_numbers'] ?: $pferd['foreign_ueln'];
+        }
+        foreach (['sire', 'dam'] as $elternteil) {
+            // Verknüpft, aber nicht veröffentlicht: Die Pferdeseite nennt dann
+            // nichts, auch nicht den zusätzlich gespeicherten Text.
+            if ($this->apiKey === null && $row["{$elternteil}_id"] !== null && $row["linked_{$elternteil}_id"] === null) {
+                $pferd[$elternteil] = null;
+            }
+            if ($pferd[$elternteil] !== null) {
+                $id = $row["linked_{$elternteil}_id"];
+                $pferd[$elternteil] = ['id' => $id !== null ? (int)$id : null] + $pferd[$elternteil];
+            }
+        }
+        return $pferd;
+    }
 }

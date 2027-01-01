@@ -23,7 +23,9 @@ set -uo pipefail
 : "${SCAN_URL:=http://${SCAN_HOST}:${SCAN_PORT}}"
 : "${SEC_RUNNER:=auto}"
 : "${SEC_RESULTS:=/tmp/hvsec-results.$$}"
-: "${SEC_DOCKER_IMAGE:=kalilinux/kali-rolling}"
+# Fester Stand vom 27.12.2026. kali-rolling wandert sonst wöchentlich weiter; erneuern: Prüfsumme von
+# Docker Hub übernehmen. Ein eigenes Image mit den Werkzeugen kommt über SEC_DOCKER_IMAGE.
+: "${SEC_DOCKER_IMAGE:=kalilinux/kali-rolling@sha256:571bb05a73488fab96f19728a1d3e9e53a9e64288efcc4bd19bd0a30bdf94373}"
 # Zeitgrenzen (Sekunden) — halten haengende Scans in Schach.
 : "${SEC_TOOL_TIMEOUT:=300}"
 

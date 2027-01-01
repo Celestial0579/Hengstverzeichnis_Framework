@@ -25,11 +25,15 @@
 //   entzug   <user_id>
 //            entzieht alle Gruppen wie UserController::update()
 //            ERGEBNIS=ENTZOGEN|ABGELEHNT
+//   gastlimit <ip> <zeit> <anzahl>
+//            zählt <anzahl> Abrufe ohne Schlüssel (App\Api\GuestLimit)
+//            ERGEBNIS=<durchgelassene Abrufe>
 //
 // Die Datenbank kommt wie im Testprozess aus der Umgebung (tests/bootstrap.php).
 
 require __DIR__ . '/../bootstrap.php';
 
+use App\Api\GuestLimit;
 use App\Database;
 use App\Security\EmailSecondFactor;
 use App\Security\LetztesAdminKonto;
@@ -92,6 +96,16 @@ switch ($modus) {
         }
         $db->commit();
         echo $erlaubt ? "ERGEBNIS=ENTZOGEN\n" : "ERGEBNIS=ABGELEHNT\n";
+        break;
+
+    case 'gastlimit':
+        [$ip, $zeit, $anzahl] = $args + ['', '0', '0'];
+        $_SERVER['REMOTE_ADDR'] = $ip;
+        $durch = 0;
+        for ($i = 0; $i < (int)$anzahl; $i++) {
+            $durch += GuestLimit::zaehlen((int)$zeit) === 0 ? 1 : 0;
+        }
+        echo "ERGEBNIS={$durch}\n";
         break;
 
     default:

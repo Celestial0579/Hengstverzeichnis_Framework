@@ -2,7 +2,7 @@
 
 Schlanke, **rein lesende** JSON-API für Katalogdaten ([#47](https://github.com/Celestial0579/Hengstverzeichnis_Framework/issues/47)), gedacht für Verbandsseiten oder Drittsysteme, die Katalogdaten programmatisch einbinden wollen, statt HTML zu scrapen.
 
-| Adresse | Inhalt | Rechte des Schlüssels |
+| Adresse | Inhalt | Nötige Rechte |
 |---|---|---|
 | [`/api/openapi`](#get-apiopenapi) | Beschreibung aller Adressen für Programme | keiner nötig |
 | [`/api/v1/horses`](#get-apiv1horses) | Pferde auflisten und suchen | `horses.view`¹ |
@@ -10,13 +10,18 @@ Schlanke, **rein lesende** JSON-API für Katalogdaten ([#47](https://github.com/
 | [`/api/v1/horses/{id}`](#get-apiv1horsesid) | ein Pferd | `horses.view`¹ |
 | [`/api/v1/horses/{id}/pedigree`](#get-apiv1horsesidpedigree) | Stammbaum | `horses.view` |
 | [`/api/v1/horses/{id}/media`](#get-apiv1horsesidmedia) | Fotos und Videos | `horses.view` |
-| [`/api/v1/contacts`](#get-apiv1contacts) | Kontakte, ohne Kontaktdaten | `contacts.view` |
+| [`/api/v1/horses/{id}/contacts`](#get-apiv1horsesidcontacts) | Züchter, Besitzer, Halter, Deckstationen | `horses.view` und `contacts.view` |
+| [`/api/v1/contacts`](#get-apiv1contacts) | Kontakte, ohne Kontaktdaten | `contacts.view`, nur mit Schlüssel |
 | [`/api/v1/contacts/{id}`](#get-apiv1contactsid) | ein Kontakt mit seinen Pferden | `contacts.view`² |
-| [`/api/v1/stats`](#get-apiv1stats-und-get-apistats) | Zeitreihen für Dashboards | `stats.view` |
+| [`/api/v1/stats`](#get-apiv1stats-und-get-apistats) | Zeitreihen für Dashboards | `stats.view`, nur mit Schlüssel |
+| [`/api/v1/addons/…`](#adressen-der-addons) | was Addons mitbringen, etwa Schauergebnisse | je Adresse |
 
 ¹ Namen von Züchter, Besitzer und Deckstation zusätzlich mit `contacts.view`.
 ² Pferde zusätzlich mit `horses.view`, private Kontaktdaten nur mit
 ausdrücklichem `contacts.internal`.
+
+Die Rechte hat der Schlüssel oder, [ohne Schlüssel](#ohne-schlüssel), die
+Gruppe „Gast (Öffentlich)“.
 
 Dazu kommen drei ältere Adressen ohne Version: [`/api/horses`](#get-apihorses),
 [`/api/horses/show`](#get-apihorsesshowueln) und `/api/stats`. Sie bleiben für
@@ -26,6 +31,14 @@ bestehende Anbindungen unverändert. Neue Programme nehmen `/api/v1`.
 
 Die Befehle sind für die PowerShell unter Windows. `verzeichnis.example.org`
 durch die eigene Adresse ersetzen.
+
+Ohne Schlüssel genügt ein Befehl. Er zeigt, was auch Besucher der Website sehen:
+
+```powershell
+(Invoke-RestMethod 'https://verzeichnis.example.org/api/v1/horses?per_page=10').data | Format-Table id, name, ueln
+```
+
+Mit Schlüssel:
 
 1. Anmelden, `/api-keys` öffnen, Bezeichnung eintragen, **Nur ausgewählte
    Rechte** wählen, „Pferde → Lesen“ und „Kontakte → Lesen“ anhaken,
@@ -57,10 +70,13 @@ durch die eigene Adresse ersetzen.
 | Was passiert | Woran es liegt |
 |---|---|
 | `401 unauthorized` | Schlüssel falsch kopiert, abgelaufen oder widerrufen. Neuen ausstellen. |
-| `401`, obwohl der Schlüssel stimmt | Der Webserver reicht den `Authorization`-Header nicht an PHP weiter (bei manchen Hostern unter CGI/FastCGI). Beim Hoster nachfragen. |
+| `401`, obwohl der Schlüssel stimmt, oder nur öffentliche Angaben trotz Schlüssel | Der Webserver reicht den `Authorization`-Header nicht an PHP weiter (bei manchen Hostern unter CGI/FastCGI). Beim Hoster nachfragen. |
+| `401 guest_access_off` | Der Betreiber zeigt diesen Bereich nur angemeldeten Benutzern. Einen Schlüssel verwenden, oder als Administrator unter `/admin/groups` der Gruppe „Gast (Öffentlich)“ das Lesen erlauben. Das öffnet auch die Website. |
+| `429 too_many_requests` | Mehr als 120 Abrufe in einer Minute ohne Schlüssel. Nach der Zeit in `Retry-After` weitermachen. |
 | `400 invalid_parameter` | Eine Angabe ist unbrauchbar. Das Feld `parameter` nennt sie. |
 | `403 forbidden` | Dem Schlüssel oder seinem Besitzer fehlt das Recht, das in `detail` steht. |
 | `404` bei einer `id`, die es gibt | Der Datensatz ist nicht veröffentlicht. |
+| `404 unknown_address` unter `/api/v1/addons/` | Das Addon ist nicht eingeschaltet oder zu alt. |
 | `200`, aber leere Liste | Kein Treffer, nichts veröffentlicht, oder `page` liegt hinter der letzten Seite. |
 | `breeder`, `owner` sind `null` | Dem Schlüssel fehlt „Kontakte → Lesen“. |
 | `contact_details` ist `null` | Der Kontakt hat nicht zugestimmt, siehe [Private Kontaktdaten](#private-kontaktdaten). |
@@ -82,7 +98,8 @@ Einzelne Datensätze stehen in `data`, Listen in `data` mit `meta`:
 { "data": [], "meta": { "page": 1, "per_page": 50, "total_pages": 0, "total": 0 } }
 ```
 
-`page` beginnt bei `1`, `per_page` geht von `1` bis `100` (Standard `50`).
+`page` beginnt bei `1`, `per_page` geht von `1` bis `100` (Standard `50`), ohne
+Schlüssel bis `50`.
 Hinter der letzten Seite ist `data` leer. Ein Programm blättert also, bis
 `page` gleich `total_pages` ist.
 
@@ -108,11 +125,13 @@ Programme werten `code` aus, `detail` ist für Menschen und kann sich ändern.
 | Status | `code` | Bedeutung |
 |---|---|---|
 | 400 | `invalid_parameter` | unbrauchbare Angabe, `parameter` nennt sie |
-| 401 | `unauthorized` | Schlüssel fehlt, ist unbekannt, abgelaufen oder widerrufen |
+| 401 | `unauthorized` | Schlüssel ist unbekannt, abgelaufen oder widerrufen, oder er fehlt, wo er nötig ist |
+| 401 | `guest_access_off` | der Betreiber zeigt diesen Bereich ohne Anmeldung nicht |
 | 403 | `forbidden` | dem Schlüssel fehlt ein Recht |
 | 404 | `not_found` | nicht vorhanden oder nicht veröffentlicht; die API unterscheidet das nicht |
 | 404 | `unknown_address` | diese Adresse gibt es nicht, oder die `id` ist keine Zahl |
 | 405 | `method_not_allowed` | die API liest nur, erlaubt ist `GET` |
+| 429 | `too_many_requests` | zu viele Abrufe ohne Schlüssel, `Retry-After` nennt die Sekunden |
 | 500 | `internal_error` | Fehler im Programm, steht im Fehlerprotokoll des Servers |
 | 503 | `maintenance`, `database_unavailable`, `setup_required` | gerade nicht erreichbar, später erneut versuchen |
 
@@ -136,17 +155,51 @@ nicht beanstandet, weil Addons eigene Filter mitbringen.
 | falscher Filterwert wird übergangen | `400 invalid_parameter` |
 | fehlendes Recht: leere Liste oder `404` | `403 forbidden` |
 
+## Ohne Schlüssel
+
+Unter `/api/v1` bekommt ein Programm ohne Schlüssel genau das, was die Website
+Besuchern ohne Anmeldung zeigt. Eine App kann also ohne Anmeldung starten.
+
+- **Es gilt die Gruppe „Gast (Öffentlich)“** unter `/admin/groups`, für Website
+  und API gemeinsam. Nimmt der Betreiber ihr „Pferde → Lesen“, antwortet die API
+  mit `401 guest_access_off`. Die App zeigt dann am besten: „Dieses Verzeichnis
+  ist nur nach Anmeldung einsehbar.“
+- **Private Kontaktdaten** gibt es ohne Schlüssel nie, nur Angaben, deren
+  Veröffentlichung der Kontakt zugestimmt hat.
+- **Vier Felder folgen ohne Schlüssel der Website:** `foreign_ueln` nennt die
+  weiteren Lebensnummern aus `registrations`, falls es welche gibt. `caption`
+  ist beim Hauptbild `null`. `sire` und `dam` sind `null`, wenn der verknüpfte
+  Elternteil nicht veröffentlicht ist, auch wenn zusätzlich ein Name als Text
+  gespeichert ist.
+- **Einen Schlüssel brauchen weiter** die Liste aller Kontakte
+  (`/api/v1/contacts`), die Zeitreihen und die Adressen ohne Version. Einzelne
+  Kontakte erreicht die App über das Pferd.
+- **Höchstens 120 Abrufe je Minute** und Anschluss, danach `429` mit
+  `Retry-After`. Mit Schlüssel gibt es diese Grenze nicht. Gezählt wird je
+  IPv4-Adresse oder IPv6-/64 in der Tabelle `api_guest_requests`, auch bei
+  gleichzeitigen Abrufen genau; die Zeile
+  verschwindet mit der nächsten Minute, in der jemand ohne Schlüssel abruft.
+- **Nicht zweimal laden:** Jede Antwort trägt einen `ETag`. Schickt die App ihn
+  beim nächsten Mal als `If-None-Match` mit, kommt ein leeres `304`, solange
+  sich nichts geändert hat.
+
+Steht die Website hinter einem Reverse-Proxy, muss `TRUSTED_PROXIES` gesetzt
+sein ([security.md](security.md#reverse-proxy---client-ip-erkennung-srcsecurityclientipphp)).
+Sonst teilen sich alle Besucher eine Grenze.
+
+Ein mitgeschickter, aber ungültiger Schlüssel ergibt immer `401 unauthorized`,
+nie die öffentliche Sicht.
+
 ## Authentifizierung
 
-Die API ist **ausschließlich mit einem gültigen API-Schlüssel** erreichbar -
-es gibt keinen anonymen Zugriff. Der Schlüssel wird als Bearer-Token im
-`Authorization`-Header übergeben:
+Mehr als die öffentliche Sicht gibt es nur mit einem gültigen API-Schlüssel. Er
+wird als Bearer-Token im `Authorization`-Header übergeben:
 
 ```bash
 curl -H "Authorization: Bearer hv_..." "https://example.org/api/v1/horses"
 ```
 
-Ohne gültigen Schlüssel antwortet die API mit `401`, dem Header
+Mit einem ungültigen Schlüssel antwortet die API mit `401`, dem Header
 `WWW-Authenticate: Bearer realm="api"` und der Kennung `unauthorized` (in
 `code`, bei den Adressen ohne Version in `error`).
 
@@ -219,11 +272,12 @@ ausdrücklichem Recht und die Zeitreihen. Im Einzelnen:
 - Dieselbe Filterung gilt für **verknüpfte** Datensätze: `breeder`/`owner`
   stammen nur aus veröffentlichten Personen; ein unveröffentlichter
   verknüpfter Elternteil fällt auf den Freitext-Namen (`sire_name`/
-  `dam_name`) zurück. Das Feld `breeding_station` ist `null`, wenn die
-  verknüpfte Deckstation unveröffentlicht oder gelöscht ist - auch dann,
-  wenn im Backend ein Name gepflegt ist (die denormalisierte Namenskopie
-  wird bewusst unterdrückt, damit sie kein Leck bildet); reiner Freitext
-  ohne Stations-Verknüpfung bleibt erhalten.
+  `dam_name`) zurück, ohne Schlüssel ist er wie auf der Pferdeseite `null`.
+  Das Feld `breeding_station` ist `null`, wenn die verknüpfte Deckstation
+  unveröffentlicht oder gelöscht ist - auch dann, wenn im Backend ein Name
+  gepflegt ist (die denormalisierte Namenskopie wird bewusst unterdrückt,
+  damit sie kein Leck bildet); reiner Freitext ohne Stations-Verknüpfung
+  bleibt erhalten.
 - **Kontaktnamen verlangen `contacts.view`** (Audit N7). `breeder`, `owner`
   und `breeding_station` sind `null`, wenn dem Schlüssel „Kontakte → Lesen“
   fehlt – beim Besitzer oder im Scope. Dieselbe Regel wie im Katalog, dort
@@ -243,36 +297,28 @@ ausdrücklichem Recht und die Zeitreihen. Im Einzelnen:
   Aufrufe - der vorgesehene Weg für Drittsysteme - unterliegen keiner
   Same-Origin-Policy und sind davon nicht betroffen. Wer die Daten im Browser
   braucht, kapselt die API hinter einem eigenen Backend-Proxy.
-- Antworten tragen `Cache-Control: no-store`, damit rechtegebundene Inhalte
-  nicht in gemeinsam genutzten Proxy-Caches landen.
-- Kein Rate-Limiting: Der `RateLimiter` des Kerns schützt gezielt
-  Missbrauchsflächen (Login, 2FA, Registrierung, Passwort-Reset,
-  DSGVO-Formular) - Katalog und API sind bewusst nicht limitiert.
+- Antworten auf einen Schlüssel tragen `Cache-Control: no-store`, damit
+  rechtegebundene Inhalte nicht in gemeinsam genutzten Proxy-Caches landen.
+  Ohne Schlüssel steht dort `private, no-cache`: Das Programm darf die Antwort
+  behalten, muss aber jedes Mal nachfragen. So verschwindet ein
+  zurückgezogenes Pferd sofort.
+- Mit Schlüssel und im Katalog gibt es keine Abrufgrenze, ohne Schlüssel
+  [120 je Minute](#ohne-schlüssel).
 
 ## `GET /api/openapi`
 
-Beschreibung aller Adressen, Parameter und Antworten nach **OpenAPI 3.1**, als
-einzige Adresse ohne Schlüssel. Damit zeigen Programme wie Swagger UI,
+Beschreibung aller Adressen, Parameter und Antworten nach **OpenAPI 3.1**, immer
+ohne Schlüssel abrufbar. Damit zeigen Programme wie Swagger UI,
 Postman oder Insomnia die API an („Import“ → Adresse
 `https://verzeichnis.example.org/api/openapi`), und Generatoren bauen daraus
 fertigen Code für eine App.
 
 Die Datei liegt im Quelltext unter `src/Api/openapi.json` und nennt weder Name
 noch Version der Installation; `info.version` ist die Fassung der
-Beschreibung.
+Beschreibung. Dazu kommen die Adressen der eingeschalteten Addons.
 
-**Eine Adresse ändern oder ergänzen** (für Entwickler):
-
-1. Route in `public/index.php`, Controller auf Grundlage von
-   `JsonApiController`.
-2. Adresse in `src/Api/openapi.json` eintragen. Jedes Feld steht in
-   `required`; ein Feld, das nur im Code steht, meldet der Test.
-3. In `tests/Functional/ApiOpenApiTest.php` je beschriebenem Status einen
-   Abruf ergänzen.
-4. Beide Tests laufen lassen:
-   `vendor/bin/phpunit --filter 'OpenApiDateiTest|ApiOpenApiTest'`. Sie
-   schlagen fehl, wenn Route, Datei und echte Antwort nicht zusammenpassen,
-   und nennen das Feld.
+Eigene Adressen und Rechte: [Eine Adresse und ein Recht
+ergänzen](#eine-adresse-und-ein-recht-ergänzen).
 
 ## `GET /api/v1/horses`
 
@@ -292,7 +338,7 @@ zusammen. Die Felder eines Pferds zeigt das [Beispiel](#felder-eines-pferds).
 | `birth_year_from`/`_to`, `death_year_from`/`_to` | Jahre |
 | `birth_date_from`/`_to` | `JJJJ-MM-TT` |
 | `height_from`/`_to` | Stockmaß in cm |
-| `page`, `per_page` | Seite und Einträge je Seite, höchstens `100` (Standard `50`) |
+| `page`, `per_page` | Seite und Einträge je Seite, höchstens `100`, ohne Schlüssel `50` (Standard `50`) |
 
 ```bash
 curl -H "Authorization: Bearer hv_..." \
@@ -324,7 +370,7 @@ mit `400` abgelehnt.
       "death_year": null,
       "image_url": "/media/horse-image?id=42&v=3f2a9c1b7d4e",
       "breeding_station": "Gestüt Musterhof",
-      "sire": { "name": "Quantensprung", "ueln": "DE002TESTM02" },
+      "sire": { "id": 17, "name": "Quantensprung", "ueln": "DE002TESTM02" },
       "dam": null,
       "breeder": "Max Mustermann",
       "owner": "Erika Musterfrau",
@@ -340,6 +386,14 @@ mit `400` abgelehnt.
 lange zwischenspeichern. Die Adresse bitte unverändert übernehmen und nicht
 aus der ID nachbauen.
 
+`birth_date_precision` sagt, wie genau `birth_date` ist. Bei `year` ist nur das
+Jahr bekannt, Monat und Tag sind Platzhalter, meist der 1. Januar. Ein Programm
+zeigt dann nur das Jahr an, wie die Website. Bei `day` stimmt das ganze Datum.
+
+`sire.id` und `dam.id` führen zum Elternteil. Sie sind `null`, wenn er nur als
+Text hinterlegt oder nicht veröffentlicht ist. Bei den Adressen ohne Version
+fehlt dieses Feld.
+
 ## `GET /api/v1/horses/filters`
 
 Auswahllisten für die Suche: `colors` und `breeds`, die bei veröffentlichten
@@ -347,9 +401,17 @@ Pferden vorkommen, dazu die festen Werte `sexes` und `statuses`.
 
 ## `GET /api/v1/horses/{id}`
 
-Ein Pferd über seine `id` aus der Liste, mit denselben Feldern. Mit einer
-Lebensnummer zuerst suchen: `/api/v1/horses?q_ueln=…`. Viele Pferde haben
-keine, deshalb ist die `id` der Schlüssel.
+Ein Pferd über seine `id` aus der Liste, mit denselben Feldern und drei
+weiteren:
+
+| Feld | Inhalt |
+|---|---|
+| `description` | Beschreibung, wie sie im Backend erfasst ist |
+| `castration_date` | Datum der Kastration |
+| `registrations` | weitere Lebensnummern, in der Reihenfolge der Detailseite |
+
+Mit einer Lebensnummer zuerst suchen: `/api/v1/horses?q_ueln=…`. Viele Pferde
+haben keine, deshalb ist die `id` der Schlüssel.
 
 ## `GET /api/v1/horses/{id}/pedigree`
 
@@ -385,9 +447,32 @@ Die Bildadressen prüfen beim Abruf die **Gastrechte der Website**, nicht den
 Schlüssel. Dürfen Gäste keine Pferde sehen, kommt auch die App nicht an die
 Bilder.
 
+## `GET /api/v1/horses/{id}/contacts`
+
+Züchter, Besitzer, Halter und Deckstationen eines Pferds, so wie sie auf seiner
+Seite stehen:
+
+```json
+{
+  "data": [
+    {
+      "role": "owner", "id": 7, "name": "Erika Musterfrau",
+      "from_year": 2018, "until_year": null, "origin_country": null,
+      "station_id": 9, "station_name": "Gestüt Musterhof"
+    }
+  ]
+}
+```
+
+`role` ist `station` (aktuelle Deckstation), `breeder`, `owner` oder `keeper`.
+Mit `id` und `station_id` geht es unter `/api/v1/contacts/{id}` weiter; sie sind
+`null` bei reinem Text. Nicht veröffentlichte Kontakte fehlen ganz, Anschrift,
+Telefon und E-Mail stehen hier nie. `origin_country` nennt die Herkunft nur,
+wenn weder ein Name noch eine Station dasteht, auch mit Schlüssel.
+
 ## `GET /api/v1/contacts`
 
-Veröffentlichte Kontakte, seitenweise: `id`, `name`, `city`, `state`,
+Nur mit Schlüssel. Veröffentlichte Kontakte, seitenweise: `id`, `name`, `city`, `state`,
 `country`, `website`, `is_breeder`, `profile_url`. **Nie** E-Mail, Telefon
 oder Anschrift. Parameter: `search` (Teil von Name oder Ort), `is_breeder`
 (`0`/`1`), `page`, `per_page` (höchstens `100`).
@@ -402,6 +487,24 @@ Ein Kontakt mit den Feldern der Liste und zusätzlich:
 | `contact_details` | E-Mail, Telefon, Anschrift … oder `null`, siehe [Private Kontaktdaten](#private-kontaktdaten) |
 | `horses` | veröffentlichte Pferde, je Rolle (`breeder`, `owner`, `keeper`, `station`) eine Zeile, höchstens 200; `null` ohne `horses.view` |
 | `horses_truncated` | `true`, wenn es mehr als 200 sind |
+
+`contact_details.address` ist die Anschrift als alter Freitext. Sobald Straße,
+Hausnummer oder PLZ gepflegt sind, ist sie `null`, außer für Schlüssel mit
+ausdrücklichem `contacts.internal`.
+
+## Adressen der Addons
+
+Eingeschaltete Addons können eigene Adressen mitbringen. Sie beginnen mit
+`/api/v1/addons/` und dem Namen des Addons, und es gelten dieselben Regeln wie
+für alle anderen. Welche es auf einer Installation gibt, steht dort in
+`/api/openapi`.
+
+| Addon | Adresse | Inhalt | Rechte |
+|---|---|---|---|
+| `zuchtschau-ergebnisse` ab 1.4.0 | `/api/v1/addons/zuchtschau-ergebnisse/horses/{id}/results` | Zuchtschau- und Körungsergebnisse mit Teilwertungen | `horses.view` |
+
+Selbst eine anbieten: [Adressen in der
+JSON-API](plugin-development.md#adressen-in-der-json-api-168).
 
 ## `GET /api/horses`
 
@@ -567,8 +670,151 @@ längst in den Fachtabellen — eine zweite, redundante Ablage müsste befüllt,
 unvollständig. Reicht die Tagesauflösung nicht mehr, ist das der Moment für
 einen Sammler; vorher nicht.
 
-## Was es noch nicht gibt
+## Eine Adresse und ein Recht ergänzen
 
-**Prüfungen** (Leistungsprüfungen, Schauergebnisse) speichert der Kern nicht,
-das macht das Addon `zuchtschau-ergebnisse`. Eine Adresse dafür müsste das
-Addon mitbringen.
+Für Entwickler. Das Beispiel ergänzt `/api/v1/horses/{id}/registrations` mit
+den weiteren Lebensnummern eines Pferds und dazu ein eigenes Recht. Diese
+Adresse gibt es nicht, sie zeigt nur den Weg. In einem Addon geht es
+[einfacher](plugin-development.md#adressen-in-der-json-api-168). Für eine eigene Adresse die Namen
+ersetzen und die Schritte in derselben Reihenfolge gehen.
+
+Reicht ein vorhandenes Recht, etwa „Pferde → Lesen“, entfällt Schritt 1.
+
+### 1. Das Recht anlegen
+
+In `src/Permission/PermissionRegistry.php`, Bereich `horses`, unter
+`'delete' => 'Löschen',`:
+
+```php
+                'registrations' => 'Weitere Lebensnummern über die API lesen',
+```
+
+Mehr ist nicht nötig: Das Recht erscheint von selbst unter `/admin/groups` und
+unter `/api-keys`.
+
+**Vorsicht bei privaten Daten.** Administratoren haben jedes neue Recht sofort,
+und ein Schlüssel mit „Alle meine aktuellen Rechte“ bekommt es ohne Zutun mit.
+Hängen private Daten daran, in Schritt 2 statt `requirePermission()` diese
+Prüfung nehmen. Sie verlangt, dass das Recht beim Anlegen des Schlüssels
+einzeln angehakt wurde:
+
+```php
+        if (!$this->apiCanExplicitly('horses', 'registrations')) {
+            $this->respondJson(['error' => 'forbidden', 'message' => 'Dem Schlüssel fehlt ein einzeln angehaktes Recht.'], 403);
+        }
+```
+
+### 2. Die Antwort schreiben
+
+In `src/Controllers/ApiHorseDetailController.php` hinter die Methode `media()`:
+
+```php
+    /** GET /api/v1/horses/{id}/registrations - weitere Lebensnummern. */
+    public function registrations(int $id): void {
+        $this->requireApiKey();
+        $this->requirePermission('horses', 'registrations');
+        $this->requireVisibleHorse($id);
+
+        $stmt = Database::getInstance()->prepare(
+            'SELECT registration_number FROM horse_registrations WHERE horse_id = ? ORDER BY sort_order, id'
+        );
+        $stmt->execute([$id]);
+        $this->respondJson(['data' => $stmt->fetchAll(\PDO::FETCH_COLUMN)]);
+    }
+
+```
+
+Erst der Schlüssel, dann das Recht, dann die Datenbank: So verrät die Absage
+nicht, ob es das Pferd gibt. Spalten immer einzeln nennen, nie `SELECT *`.
+
+Diese Adresse verlangt immer einen Schlüssel. Zeigt die Website dieselben
+Angaben schon ohne Anmeldung, statt der ersten beiden Zeilen
+`$this->requireAccess('horses', 'view');` schreiben. Dann gilt ohne Schlüssel
+die Gast-Gruppe.
+
+### 3. Die Adresse eintragen
+
+In `public/index.php` unter die Zeile mit `/api/v1/horses/{id}/media`:
+
+```php
+$router->get('/api/v1/horses/{id}/registrations', [App\Controllers\ApiHorseDetailController::class, 'registrations']);
+```
+
+### 4. Die Beschreibung ergänzen
+
+In `src/Api/openapi.json` den ganzen Block `"/api/v1/horses/{id}/media"`
+kopieren, darunter einfügen und in der Kopie ändern:
+
+| Stelle | Neuer Wert |
+|---|---|
+| Adresse | `/api/v1/horses/{id}/registrations` |
+| `operationId` | `listHorseRegistrationsV1` |
+| `summary` | `Weitere Lebensnummern eines Pferds` |
+| `description` | `Nötige Rechte des Schlüssels: horses.view und horses.registrations.` |
+| `description` unter `200` | `Die Lebensnummern.` |
+| `items` unter `200` | `{ "type": "string" }` |
+
+Dazu über `"parameters"` die Zeile `"security": [ { "apiKey": [] } ],`
+einfügen, und die Adresse in `tests/Unit/Api/OpenApiDateiTest.php` in
+`NUR_MIT_SCHLUESSEL` ergänzen. Mit `requireAccess()` entfällt beides.
+
+Liefert eine Adresse Objekte statt Text, gehören deren Felder nach
+`components/schemas`, und jedes Feld steht dort auch in `required`.
+
+### 5. Den Test ergänzen
+
+In `tests/Functional/ApiOpenApiTest.php` unter die letzte Zeile mit
+`/api/v1/horses/{id}/media`, je beschriebenem Status ein Abruf:
+
+```php
+            ['/api/v1/horses/{id}/registrations', $pferd, $voll, 200],
+            ['/api/v1/horses/{id}/registrations', $pferd, $eng, 403],
+            ['/api/v1/horses/{id}/registrations', 2000000000, $voll, 404],
+            ['/api/v1/horses/{id}/registrations', $pferd, null, 401],
+```
+
+`$voll` ist ein Schlüssel mit allen Rechten des Administrators, `$eng` hat nur
+„Pferde → Lesen“. Mit der Prüfung für private Daten aus Schritt 1 bekommt auch
+`$voll` ein `403`; dann einen dritten Schlüssel anlegen, bei dem das Recht
+einzeln genannt ist.
+
+Eine Lebensnummer legt `bestandAnlegen()` in derselben Datei schon an. Bei
+anderen Daten dort einen Datensatz ergänzen, sonst bleibt die Liste im Test
+leer.
+
+### 6. Prüfen
+
+```bash
+vendor/bin/phpunit --filter 'OpenApiDateiTest|ApiOpenApiTest'
+```
+
+Was dafür einzurichten ist, steht unter
+[Tests](development.md#tests). Ohne eigene Testumgebung den Zweig hochladen und
+einen Pull Request öffnen: GitHub führt dieselben Tests aus.
+
+| Meldung | Ursache |
+|---|---|
+| `testRoutenUndDateiNennenDieselbenAdressen` | Schritt 3 oder 4 fehlt, oder die Adressen sind verschieden geschrieben |
+| `Jede beschriebene Antwort muss hier einmal echt abgerufen werden` | In Schritt 5 fehlt ein Status |
+| `… weicht von src/Api/openapi.json ab` | Antwort und Datei passen nicht zusammen, das Feld steht dabei |
+| `200` statt `403` | In Schritt 2 fehlt die Rechteprüfung |
+
+Zum Schluss die Adresse oben in die Tabelle dieser Seite und eine Zeile ins
+`CHANGELOG.md` eintragen.
+
+### 7. Das Recht vergeben
+
+Nach dem Update der Installation:
+
+1. Als Administrator `/admin/groups` öffnen, bei der Gruppe das neue Recht
+   anhaken und speichern. Administratoren haben es schon.
+2. Der Benutzer legt unter `/api-keys` einen **neuen** Schlüssel mit **Nur
+   ausgewählte Rechte** an und hakt „Pferde → Lesen“ und das neue Recht an. Die
+   Rechte eines vorhandenen Schlüssels lassen sich nicht ändern.
+3. Mit dem neuen Schlüssel abrufen, wie unter
+   [Schritt für Schritt ausprobieren](#schritt-für-schritt-ausprobieren). Ein
+   Schlüssel ohne das Recht muss `403` bekommen.
+4. Alten Schlüssel widerrufen, wenn ihn niemand mehr braucht.
+
+Zurücknehmen: Haken bei der Gruppe entfernen. Das wirkt sofort auch für
+Schlüssel, die es schon gibt.

@@ -35,6 +35,7 @@ email_2fa_codes   (Einmalcodes des zweiten Faktors per E-Mail, #354)
 horse_media       (Fotos und Video-Links je Pferd, #339)
 login_attempts    (Rate-Limiting: Login, Login je IP, 2FA, Backup-Code,
                    Passwort-Reset, Registrierung, DSGVO-Formular)
+api_guest_requests (Zähler für API-Abrufe ohne Schlüssel, je Anschluss und Minute)
 gdpr_requests     (öffentliches DSGVO-Kontaktformular)
 audit_logs        (Revisionssicheres Protokoll aller sicherheitsrelevanten Aktionen)
 ```
@@ -330,6 +331,12 @@ gefunden wurde, sonst `kennung:<normalisiert>|<ip>`: Der Zähler hängt am
 Konto, nicht an der Schreibweise, sonst gäbe die zweite gültige Kennung
 doppelt so viele Versuche.
 
+### `api_guest_requests`
+Zähler von `App\Api\GuestLimit` für Abrufe von `/api/v1` ohne Schlüssel (#168,
+SCHEMA_VERSION 35): `client` (IPv4-Adresse oder IPv6-/64), `window_start`
+(Beginn der Minute, Unix-Zeit), `hits`. Der erste Abruf einer Minute löscht alle
+älteren Zeilen.
+
 ### `gdpr_requests`
 Öffentliches DSGVO-Kontaktformular (`request_type` ∈ {`info`, `deletion`}).
 Wird im Admin-Bereich unter „DSGVO“ bearbeitet (`status`: `pending` →
@@ -367,7 +374,9 @@ sonstige Systemeinstellungen — u. a. `feature_visibility__<key>`
 Backup-/Digest-Konfiguration (Zugangsdaten verschlüsselt), `update_channel`,
 `registration_enabled`/`registration_default_group`,
 `pedigree_name_unpublished`/`embed_horse_detail`, `language`,
-`tracking_code` und `base_url`. Wird bei jedem Request in
+`tracking_code`, `trusted_proxies`/`tracking_domains` (liest schon
+`config/config.php`, siehe `App\Service\GemeinsameEinstellungen`) und
+`base_url`. Wird bei jedem Request in
 `BaseController::__construct()` komplett geladen. Außerdem liegt hier
 `schema_version` — der zuletzt vollständig migrierte Schema-Stand (#213,
 siehe [Schema-Migration](#schema-migration-versioniert-idempotent)), dazu
@@ -582,6 +591,9 @@ verwaltet Wiederherstellung und endgültiges Löschen:
   Sicherheitsnetz gegen versehentliches Löschen).
 - Benutzerkonten (`users`) können nur von Admins wiederhergestellt/gelöscht
   werden.
+- `/admin/trash` zeigt je Bereich 50 Einträge pro Seite. Jeder Bereich blättert
+  für sich (`page_horses`, `page_contacts`, `page_users`, etwa
+  `/admin/trash?page_horses=2`). „Papierkorb leeren“ wirkt auf alle Seiten.
 
 Alle regulären `SELECT`-Abfragen in Controllern filtern konsequent
 `WHERE deleted_at IS NULL`.

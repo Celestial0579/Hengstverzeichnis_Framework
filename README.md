@@ -199,8 +199,28 @@ TRUSTED_PROXIES=172.16.0.0/12,10.0.0.5
 **Ohne zuverlässige Umgebungsvariablen** (klassisches Webhosting, siehe Variante B
 oben, wo Env-Variablen oft nicht ankommen) lässt sich derselbe Wert alternativ
 unter **Admin → Systemeinstellungen → „Vertrauenswürdige Reverse-Proxy-IPs"**
-setzen — wird dann in `config/db_config.php` gespeichert. Eine gesetzte
-Umgebungsvariable hat weiterhin immer Vorrang vor diesem Wert.
+setzen — wird dann in der Datenbank gespeichert (Tabelle `settings`) und gilt für
+alle Exemplare der Anwendung, auch nach einem neuen Image. Eine gesetzte
+Umgebungsvariable hat weiterhin immer Vorrang vor diesem Wert. Dasselbe gilt für
+die Tracking-Domains.
+
+- **Ist die Datenbank nicht erreichbar, wird keinem Proxy geglaubt**, außer die
+  Umgebungsvariable ist gesetzt.
+- Stand der Wert bisher in `config/db_config.php`, wird er beim ersten Aufruf
+  einmalig in die Datenbank übernommen. Danach zählt die Zeile in der Datei nicht
+  mehr und kann gelöscht werden. Nach einem Werksreset würde ein noch
+  vorhandener Altwert erneut übernommen.
+- Im Container ohne eingebundene `db_config.php` verschwindet die Datei schon beim
+  Wechsel auf das neue Image. Beide Werte vorher notieren und danach einmal neu
+  eintragen.
+
+Von Hand, etwa wenn ein falscher Wert die Anmeldung stört (gilt ab dem nächsten
+Aufruf; ein leerer Wert heißt „keinem Proxy vertrauen“):
+
+```sql
+INSERT INTO settings (setting_key, setting_value) VALUES ('trusted_proxies', '10.0.0.5')
+  ON DUPLICATE KEY UPDATE setting_value = '10.0.0.5';
+```
 
 Typische Werte:
 - Reverse Proxy als eigener Container im selben Docker-Netzwerk: das Docker-Bridge-Subnetz (z. B. `172.16.0.0/12` für den Standard-Bridge-Bereich, oder das projektspezifische Subnetz — mit `docker network inspect` prüfen) oder die feste Container-IP
@@ -208,6 +228,31 @@ Typische Werte:
 - Cloudflare o. ä.: die vom Anbieter veröffentlichten IP-Bereiche
 
 Betrifft: Client-IP in `AuditLogger`/`RateLimiter` (Login-Rate-Limiting, Audit-Log) sowie die HTTPS-Erkennung für sichere Session-Cookies und die automatische `APP_URL`-Ermittlung.
+
+### Gesundheitsseite (`/health`)
+
+Für Lastverteiler und Container. Sie braucht keine Anmeldung, legt keine Sitzung an
+und fragt kurz die Datenbank:
+
+| Antwort | Status | Bedeutung |
+|---|---|---|
+| `ok` | 200 | Die Anwendung läuft und erreicht ihre Datenbank |
+| `nicht ok` | 503 | Die Datenbank antwortet nicht. Die Ursache steht nur im Fehlerprotokoll |
+
+Im **Wartungsmodus** bleibt die Antwort `ok`, solange die Datenbank antwortet: Das
+Exemplar ist gesund, und ein Neustart mitten in der Wartung würde schaden. Besucher
+sehen trotzdem die Hinweisseite. Nur während ein Update gerade Dateien
+zurückrollt, kommt `nicht ok`.
+
+Von Hand prüfen:
+
+```bash
+curl -i http://localhost:8080/health
+docker compose ps          # Spalte STATUS: healthy / unhealthy
+```
+
+`docker-compose.yml` fragt die Seite alle 30 Sekunden ab. Wer eine eigene
+Compose-Datei hat, übernimmt den Abschnitt `healthcheck` des Dienstes `app`.
 
 ### Priorität & Rotation
 

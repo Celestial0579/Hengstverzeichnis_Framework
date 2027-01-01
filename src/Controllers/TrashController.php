@@ -32,6 +32,9 @@ class TrashController extends BaseController {
         'contact' => 'contacts',
     ];
 
+    /** Einträge je Bereich und Seite, wie in den Listen der Pferde und Kontakte. */
+    public const PER_PAGE = 50;
+
     public function __construct() {
         parent::__construct();
         $this->checkAuth();
@@ -98,7 +101,29 @@ class TrashController extends BaseController {
         }
     }
 
+    /**
+     * Eine Seite eines Papierkorb-Bereichs. Jeder Bereich blättert für sich,
+     * deshalb hat jeder seinen eigenen Seiten-Parameter.
+     *
+     * @param string $zaehlen SQL, das die Einträge des Bereichs zählt
+     * @param string $laden SQL der Einträge samt ORDER BY, ohne LIMIT
+     * @return array{items: array<int, array<string, mixed>>, total: int, page: int, totalPages: int}
+     */
+    private static function seite(\PDO $db, string $parameter, string $zaehlen, string $laden): array {
+        $total = (int)$db->query($zaehlen)->fetchColumn();
+        $totalPages = max(1, (int)ceil($total / self::PER_PAGE));
+        $page = min(self::requestInt($parameter, 1, 1), $totalPages);
+
+        $stmt = $db->prepare($laden . ' LIMIT ? OFFSET ?');
+        $stmt->bindValue(1, self::PER_PAGE, \PDO::PARAM_INT);
+        $stmt->bindValue(2, ($page - 1) * self::PER_PAGE, \PDO::PARAM_INT);
+        $stmt->execute();
+
+        return ['items' => $stmt->fetchAll(), 'total' => $total, 'page' => $page, 'totalPages' => $totalPages];
+    }
+
     public function index(): void {
+        $leer = ['items' => [], 'total' => 0, 'page' => 1, 'totalPages' => 1];
         $db = Database::getInstance();
         $isAdmin = $this->isAdmin();
 
@@ -110,31 +135,44 @@ class TrashController extends BaseController {
         // `nachkommen` (Audit N58): Endgültiges Löschen schreibt Name und UELN
         // als Freitext in die Nachkommen und löst die Verknüpfung - diese
         // Nebenwirkung soll VOR dem Klick sichtbar sein. Die Unterabfragen
-        // nutzen die FK-Indizes auf sire_id/dam_id und laufen nur über den
-        // (kleinen) Papierkorb-Bestand.
-        $deletedHorses = $this->hasPermission('horses', 'delete')
-            ? $db->query(
+        // nutzen die FK-Indizes auf sire_id/dam_id und laufen nur über die
+        // angezeigte Seite.
+        $horses = $this->hasPermission('horses', 'delete')
+            ? self::seite(
+                $db,
+                'page_horses',
+                "SELECT COUNT(*) FROM horses WHERE deleted_at IS NOT NULL",
                 "SELECT h.*,"
                 . " (SELECT COUNT(*) FROM horses c WHERE c.sire_id = h.id)"
                 . " + (SELECT COUNT(*) FROM horses c WHERE c.dam_id = h.id) AS nachkommen"
-                . " FROM horses h WHERE h.deleted_at IS NOT NULL ORDER BY h.deleted_at DESC"
-            )->fetchAll() : [];
+                . " FROM horses h WHERE h.deleted_at IS NOT NULL ORDER BY h.deleted_at DESC, h.id DESC"
+            ) : $leer;
         // Kein `SELECT *`, obwohl der Papierkorb ein Admin-Pfad ist (#336): Die
         // Liste braucht fuenf Felder, und eine Positivliste kann nicht dadurch
         // undicht werden, dass jemand die View spaeter um eine Spalte
         // erweitert - dieselbe Lehre wie aus #293, nur eine Etage hoeher.
-        $deletedContacts = $this->hasPermission('contacts', 'delete')
-            ? $db->query("SELECT id, name, contact_person, contact_info, deleted_at FROM contacts WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC")->fetchAll() : [];
-        $deletedUsers = $isAdmin ? $db->query("SELECT * FROM users WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC")->fetchAll() : [];
-
-        $totalCount = count($deletedHorses) + count($deletedContacts) + count($deletedUsers);
+        $contacts = $this->hasPermission('contacts', 'delete')
+            ? self::seite(
+                $db,
+                'page_contacts',
+                "SELECT COUNT(*) FROM contacts WHERE deleted_at IS NOT NULL",
+                "SELECT id, name, contact_person, contact_info, deleted_at FROM contacts WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC"
+            ) : $leer;
+        $users = $isAdmin
+            ? self::seite(
+                $db,
+                'page_users',
+                "SELECT COUNT(*) FROM users WHERE deleted_at IS NOT NULL",
+                "SELECT * FROM users WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC"
+            ) : $leer;
 
         $this->render('admin_trash', [
             'title' => 'Papierkorb',
-            'deletedHorses' => $deletedHorses,
-            'deletedContacts' => $deletedContacts,
-            'deletedUsers' => $deletedUsers,
-            'totalCount' => $totalCount,
+            'deletedHorses' => $horses['items'],
+            'deletedContacts' => $contacts['items'],
+            'deletedUsers' => $users['items'],
+            'seiten' => ['page_horses' => $horses, 'page_contacts' => $contacts, 'page_users' => $users],
+            'totalCount' => $horses['total'] + $contacts['total'] + $users['total'],
             'isAdmin' => $isAdmin
         ]);
     }

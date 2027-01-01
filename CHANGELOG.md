@@ -8,6 +8,75 @@ Breaking Changes sind jederzeit möglich).
 
 ## [Unreleased]
 
+## [0.9.5] – 2027-01-01
+
+Schema-Schritt 35 läuft von selbst, die Kern-Linie bleibt 0.9. **Vor dem Update
+prüfen, wer Container ohne eingebundene `config/db_config.php` betreibt:**
+Vertrauenswürdige Proxys und Tracking-Domains dort vorher notieren (siehe
+Geändert). Wer das Addon `datenmigration` nutzt, aktualisiert es auf 1.3.7,
+bevor er etwas importiert. Sonst kommen die Proxys des alten Servers mit.
+
+### Hinzugefügt
+
+- **Addons können Adressen in der JSON-API mitbringen.** `apiRoutes()` meldet
+  sie an, sie liegen immer unter `/api/v1/addons/<slug>/`. Schlüssel und Recht
+  prüft der Kern vorher, die Beschreibung steht in `/api/openapi`, solange das
+  Addon eingeschaltet ist. Anleitung mit Beispiel in
+  `docs/plugin-development.md`.
+- **`/api/v1` antwortet auch ohne Schlüssel**, und zwar mit dem, was die Website
+  Besuchern ohne Anmeldung zeigt. Es gilt die Gruppe „Gast (Öffentlich)“; hat
+  sie das Recht nicht, kommt `401 guest_access_off`. Höchstens 120 Abrufe je
+  Minute und 50 Einträge je Seite, dazu `ETag` und `304`. Kontaktliste,
+  Zeitreihen und die Adressen ohne Version verlangen weiter einen Schlüssel.
+  **Schema-Schritt 35** (neue Tabelle `api_guest_requests`, läuft von selbst).
+  Hinter einem Reverse-Proxy `TRUSTED_PROXIES` setzen, sonst teilen sich alle
+  Besucher die Grenze.
+- `/api/v1/horses/{id}/contacts`: Züchter, Besitzer, Halter und Deckstationen
+  eines Pferds mit ihrer `id`, nur veröffentlichte und nur mit Namen.
+- `/api/v1/horses` und `/api/v1/horses/{id}`: `sire` und `dam` tragen ihre
+  `id`. Das einzelne Pferd hat zusätzlich `description`, `castration_date` und
+  `registrations`. Die Adressen ohne Version sind unverändert.
+- **Gesundheitsseite `/health`** für Lastverteiler und Container: `ok` (200)
+  oder `nicht ok` (503), je nachdem, ob die Datenbank antwortet. Ohne
+  Anmeldung, ohne Sitzung, ohne Einzelheiten; der Wartungsmodus zählt nicht als
+  Störung. `docker-compose.yml` nutzt sie als `healthcheck`. Eigene
+  Compose-Dateien müssen den Abschnitt selbst übernehmen.
+
+### Geändert
+
+- **Vertrauenswürdige Proxys und Tracking-Domains stehen in der Datenbank**
+  statt in `config/db_config.php`. Sie gelten damit für alle Exemplare und
+  überleben ein neues Image. Vorhandene Werte werden beim ersten Aufruf
+  übernommen, `TRUSTED_PROXIES` und `TRACKING_DOMAINS` aus der Umgebung gewinnen
+  weiter immer. Ist die Datenbank nicht erreichbar, wird keinem Proxy geglaubt.
+  **Container ohne eingebundene `db_config.php`:** Die Datei verschwindet schon
+  beim Wechsel auf dieses Image, also vor der Übernahme. Beide Werte vorher unter
+  Admin → Systemeinstellungen notieren und danach einmal neu eintragen.
+- Das Pferdeformular lädt nicht mehr alle Kontakte. Züchter, Besitzer und
+  Deckstation werden gesucht (ab 2 Zeichen, höchstens 50 Treffer), der gewählte
+  Kontakt bleibt stehen. Die Suche braucht JavaScript.
+- Der Papierkorb zeigt je Bereich 50 Einträge pro Seite.
+
+### Sicherheit
+
+- `/api/v1/contacts/{id}`: Die alte Freitext-Anschrift (`address`) ist `null`,
+  sobald Straße, Hausnummer oder PLZ gepflegt sind, wie auf der Kontaktseite.
+  Bisher gab die API auch eine überholte Anschrift heraus. Schlüssel mit
+  `contacts.internal` bekommen sie weiter.
+- `/api/v1/horses/{id}/contacts`: `origin_country` steht nur noch da, wenn weder
+  Name noch Station genannt sind, wie auf der Pferdeseite. Gilt auch mit Schlüssel.
+- Die Grenze ohne Schlüssel zählt auch bei gleichzeitigen Abrufen genau, nach
+  einem Deadlock der Datenbank wird erneut gezählt.
+- E2E-Nachtlauf und Sicherheits-Scan: `unclecode/crawl4ai` und
+  `kalilinux/kali-rolling` sind per Digest festgenagelt, ein Test prüft das für
+  alle fremden Images. Der Parcours läuft nicht mehr als root und ohne
+  zusätzliche Rechte. Die Anwendung selbst ist nicht betroffen.
+
+### Dokumentation
+
+- `docs/api.md`: Anleitung mit geprüftem Beispiel, wie eine neue API-Adresse
+  und ein eigenes Recht für Schlüssel dazukommen.
+
 ## [0.9.4] – 2026-12-31
 
 **Sicherheitsfreigabe zu GHSA-qc6v-rqwv-jc52.** Kein Schema-Schritt gegenüber

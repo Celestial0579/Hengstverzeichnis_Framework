@@ -223,6 +223,12 @@ class DockerImageTest extends TestCase {
         $this->assertDoesNotMatchRegularExpression('~^\s+- [\w_]+:/var/www/html/var\s*$~m', $compose, 'Kein Volume auf var/');
     }
 
+    public function testComposeFragtDieGesundheitsseiteDerApp(): void {
+        $compose = self::datei('docker-compose.yml');
+        $app = substr($compose, (int)strpos($compose, "\n  app:\n"), (int)strpos($compose, "\n  db:\n") - (int)strpos($compose, "\n  app:\n"));
+        $this->assertMatchesRegularExpression('~^    healthcheck:\s+test: \["CMD", "php", "-r", ".*http://127\.0\.0\.1/health.*"\]\s*$~m', $app);
+    }
+
     /**
      * GHSA-58h6-g9mx-7ffr: Ohne DB_ROOT_PASS gibt es kein stilles
      * Root-Passwort "root" mehr, und der App-Dienst bekommt das
@@ -276,6 +282,45 @@ class DockerImageTest extends TestCase {
             self::datei('docker-compose.yml'),
             'Ohne DB_PASS muss docker compose abbrechen'
         );
+    }
+
+    /**
+     * Ein Tag lässt sich in der Registry neu belegen. Der E2E-Nachtlauf und der
+     * Sicherheits-Scan führten dann fremden Code aus, deshalb trägt jedes fremde
+     * Image zusätzlich seinen Digest.
+     */
+    public function testFremdeImagesSindPerDigestFestgenagelt(): void {
+        $wurzel = dirname(__DIR__, 3);
+        $muster = [
+            '~^\s*image:\s*([^\s#]+)~m' => array_merge(
+                [$wurzel . '/docker-compose.yml', $wurzel . '/security/compose.scan.yml', $wurzel . '/tests/e2e/helpers/docker-compose.yml'],
+                glob($wurzel . '/.github/workflows/*.yml') ?: []
+            ),
+            '~^FROM\s+(\S+)~m' => array_merge([$wurzel . '/Dockerfile'], glob($wurzel . '/tests/e2e/helpers/*/Dockerfile') ?: []),
+            '~((?:unclecode|curlimages|kalilinux)/[^\s"}]+)~' => array_merge(
+                glob($wurzel . '/tests/e2e/*.sh') ?: [],
+                glob($wurzel . '/security/*.sh') ?: [],
+                glob($wurzel . '/security/lib/*.sh') ?: []
+            ),
+        ];
+
+        $gefunden = [];
+        foreach ($muster as $regex => $dateien) {
+            foreach ($dateien as $datei) {
+                $this->assertFileExists($datei);
+                preg_match_all($regex, (string)file_get_contents($datei), $treffer);
+                foreach ($treffer[1] as $image) {
+                    if (str_starts_with($image, 'ghcr.io/celestial0579/')) {
+                        continue; // das eigene Image, Betreiber folgen :latest
+                    }
+                    $this->assertMatchesRegularExpression('~@sha256:[0-9a-f]{64}$~', $image, "{$image} in {$datei} braucht einen Digest");
+                    $gefunden[] = strstr($image, '@', true);
+                }
+            }
+        }
+        foreach (['unclecode/crawl4ai:0.9.5', 'kalilinux/kali-rolling'] as $image) {
+            $this->assertContains($image, $gefunden, "{$image} wird nicht mehr geprüft");
+        }
     }
 
     public function testRauchtestLaeuftInDerCi(): void {

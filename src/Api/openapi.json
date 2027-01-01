@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Hengstverzeichnis JSON-API",
-    "version": "1.0.0",
-    "description": "Rein lesende Schnittstelle. Anleitung: docs/api.md.\n\nUnter `/api/v1` haben alle Fehler die Form `Problem`. Neben den je Adresse genannten kommen dort überall vor: `404 unknown_address`, `405 method_not_allowed`, `500 internal_error` und `503` mit `maintenance`, `database_unavailable` oder `setup_required`.\n\nNeue Felder, neue Adressen und neue Fehlerkennungen können in `/api/v1` dazukommen; Programme müssen Unbekanntes übergehen. Alles andere bekäme `/api/v2`.\n\n`version` ist die Fassung dieser Beschreibung, nicht die der Installation."
+    "version": "1.1.0",
+    "description": "Rein lesende Schnittstelle. Anleitung: docs/api.md.\n\nOhne Schlüssel liefern die meisten Adressen unter `/api/v1`, was die Website Besuchern ohne Anmeldung zeigt: höchstens 120 Abrufe je Minute und 50 Einträge je Seite. Diese Antworten tragen einen `ETag`; auf `If-None-Match` kommt ein leeres `304`, wenn sich nichts geändert hat. Wo ein Schlüssel nötig ist, steht es an der Adresse.\n\nUnter `/api/v1` haben alle Fehler die Form `Problem`. Neben den je Adresse genannten kommen dort überall vor: `404 unknown_address`, `405 method_not_allowed`, `429 too_many_requests` (nur ohne Schlüssel, mit `Retry-After`), `500 internal_error` und `503` mit `maintenance`, `database_unavailable` oder `setup_required`.\n\nNeue Felder, neue Adressen und neue Fehlerkennungen können in `/api/v1` dazukommen; Programme müssen Unbekanntes übergehen. Alles andere bekäme `/api/v2`.\n\nAdressen unter `/api/v1/addons/<Addon>/` bringen Addons mit. Es gibt sie nur, solange das Addon eingeschaltet ist.\n\n`version` ist die Fassung dieser Beschreibung, nicht die der Installation."
   },
   "servers": [
     {
@@ -11,6 +11,7 @@
     }
   ],
   "security": [
+    {},
     {
       "apiKey": []
     }
@@ -314,7 +315,7 @@
                     "data": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Horse"
+                        "$ref": "#/components/schemas/HorseV1"
                       }
                     },
                     "meta": {
@@ -350,25 +351,7 @@
             "$ref": "#/components/responses/ProblemUnauthorized"
           },
           "403": {
-            "description": "Dem Schlüssel fehlt ein nötiges Recht.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/Problem"
-                    }
-                  ],
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "forbidden"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
+            "$ref": "#/components/responses/ProblemForbidden"
           }
         }
       }
@@ -402,25 +385,7 @@
             "$ref": "#/components/responses/ProblemUnauthorized"
           },
           "403": {
-            "description": "Dem Schlüssel fehlt ein nötiges Recht.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/Problem"
-                    }
-                  ],
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "forbidden"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
+            "$ref": "#/components/responses/ProblemForbidden"
           }
         }
       }
@@ -429,7 +394,7 @@
       "get": {
         "operationId": "getHorseV1",
         "summary": "Ein Pferd",
-        "description": "Dieselben Felder wie in der Liste.\n\nNötige Rechte des Schlüssels: `horses.view`, für Kontaktnamen zusätzlich `contacts.view`.",
+        "description": "Die Felder der Liste, dazu Beschreibung, Kastrationsdatum und weitere Lebensnummern.\n\nNötige Rechte des Schlüssels: `horses.view`, für Kontaktnamen zusätzlich `contacts.view`.",
         "parameters": [
           {
             "name": "id",
@@ -448,7 +413,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HorseSingle"
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/HorseFullV1"
+                    }
+                  }
                 }
               }
             }
@@ -457,25 +430,7 @@
             "$ref": "#/components/responses/ProblemUnauthorized"
           },
           "403": {
-            "description": "Dem Schlüssel fehlt ein nötiges Recht.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/Problem"
-                    }
-                  ],
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "forbidden"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
+            "$ref": "#/components/responses/ProblemForbidden"
           },
           "404": {
             "description": "Nicht vorhanden oder nicht veröffentlicht. `unknown_address`: Die `id` ist keine Zahl ab 1.",
@@ -589,25 +544,7 @@
             "$ref": "#/components/responses/ProblemUnauthorized"
           },
           "403": {
-            "description": "Dem Schlüssel fehlt ein nötiges Recht.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/Problem"
-                    }
-                  ],
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "forbidden"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
+            "$ref": "#/components/responses/ProblemForbidden"
           },
           "404": {
             "description": "Nicht vorhanden oder nicht veröffentlicht. `unknown_address`: Die `id` ist keine Zahl ab 1.",
@@ -677,7 +614,10 @@
             "$ref": "#/components/responses/ProblemUnauthorized"
           },
           "403": {
-            "description": "Dem Schlüssel fehlt ein nötiges Recht.",
+            "$ref": "#/components/responses/ProblemForbidden"
+          },
+          "404": {
+            "description": "Nicht vorhanden oder nicht veröffentlicht. `unknown_address`: Die `id` ist keine Zahl ab 1.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -689,13 +629,62 @@
                   "properties": {
                     "code": {
                       "enum": [
-                        "forbidden"
+                        "not_found",
+                        "unknown_address"
                       ]
                     }
                   }
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/horses/{id}/contacts": {
+      "get": {
+        "operationId": "listHorseContactsV1",
+        "summary": "Kontakte eines Pferds",
+        "description": "Züchter, Besitzer, Halter und Deckstationen, nur mit Namen. Einzelheiten nennt `/api/v1/contacts/{id}`.\n\nNötige Rechte des Schlüssels: `horses.view` und `contacts.view`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "`id` aus einer Liste.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Die Kontakte.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HorseContact"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ProblemUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ProblemForbidden"
           },
           "404": {
             "description": "Nicht vorhanden oder nicht veröffentlicht. `unknown_address`: Die `id` ist keine Zahl ab 1.",
@@ -727,6 +716,11 @@
         "operationId": "listContactsV1",
         "summary": "Veröffentlichte Kontakte auflisten",
         "description": "Nie mit E-Mail, Telefon oder Anschrift.\n\nNötige Rechte des Schlüssels: `contacts.view`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "name": "search",
@@ -825,25 +819,7 @@
             "$ref": "#/components/responses/ProblemUnauthorized"
           },
           "403": {
-            "description": "Dem Schlüssel fehlt ein nötiges Recht.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/Problem"
-                    }
-                  ],
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "forbidden"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
+            "$ref": "#/components/responses/ProblemForbidden"
           }
         }
       }
@@ -888,25 +864,7 @@
             "$ref": "#/components/responses/ProblemUnauthorized"
           },
           "403": {
-            "description": "Dem Schlüssel fehlt ein nötiges Recht.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/Problem"
-                    }
-                  ],
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "forbidden"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
+            "$ref": "#/components/responses/ProblemForbidden"
           },
           "404": {
             "description": "Nicht vorhanden oder nicht veröffentlicht. `unknown_address`: Die `id` ist keine Zahl ab 1.",
@@ -938,6 +896,11 @@
         "operationId": "getStatsV1",
         "summary": "Zeitreihen für Dashboards",
         "description": "Ohne `metric` kommt die Liste der Reihen.\n\nNötige Rechte des Schlüssels: `stats.view`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "name": "metric",
@@ -1042,25 +1005,7 @@
             "$ref": "#/components/responses/ProblemUnauthorized"
           },
           "403": {
-            "description": "Dem Schlüssel fehlt ein nötiges Recht.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/Problem"
-                    }
-                  ],
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        "forbidden"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
+            "$ref": "#/components/responses/ProblemForbidden"
           }
         }
       }
@@ -1070,6 +1015,11 @@
         "operationId": "listHorses",
         "summary": "Veröffentlichte Pferde auflisten",
         "description": "Adresse ohne Version, bleibt für bestehende Anbindungen unverändert. Neue Programme nehmen `/api/v1/horses`.\n\nOhne `horses.view` kommt eine leere Liste mit 200. Unbekannte Filterwerte werden ignoriert.\n\nNötige Rechte des Schlüssels: `horses.view`, für Kontaktnamen zusätzlich `contacts.view`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "name": "search",
@@ -1207,6 +1157,11 @@
         "operationId": "getHorse",
         "summary": "Ein Pferd über seine Lebensnummer",
         "description": "Adresse ohne Version, bleibt für bestehende Anbindungen unverändert. Neue Programme nehmen `/api/v1/horses/{id}`.\n\nGenaue Übereinstimmung mit UELN, ausländischer UELN oder weiterer Lebensnummer.\n\nNötige Rechte des Schlüssels: `horses.view`, für Kontaktnamen zusätzlich `contacts.view`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "name": "ueln",
@@ -1283,6 +1238,11 @@
         "operationId": "getStats",
         "summary": "Zeitreihen für Dashboards",
         "description": "Adresse ohne Version, bleibt für bestehende Anbindungen unverändert. Neue Programme nehmen `/api/v1/stats`.\n\nOhne `metric` kommt die Liste der Reihen.\n\nNötige Rechte des Schlüssels: `stats.view`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
         "parameters": [
           {
             "name": "metric",
@@ -1448,7 +1408,7 @@
         }
       },
       "ProblemUnauthorized": {
-        "description": "Schlüssel fehlt, ist unbekannt, abgelaufen oder widerrufen.",
+        "description": "`unauthorized`: Der Schlüssel fehlt, wo er nötig ist, oder er ist unbekannt, abgelaufen oder widerrufen. `guest_access_off`: Diesen Bereich zeigt der Betreiber ohne Anmeldung nicht.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -1460,7 +1420,8 @@
               "properties": {
                 "code": {
                   "enum": [
-                    "unauthorized"
+                    "unauthorized",
+                    "guest_access_off"
                   ]
                 }
               }
@@ -1471,6 +1432,27 @@
           "WWW-Authenticate": {
             "schema": {
               "type": "string"
+            }
+          }
+        }
+      },
+      "ProblemForbidden": {
+        "description": "Dem Schlüssel fehlt ein nötiges Recht.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              ],
+              "properties": {
+                "code": {
+                  "enum": [
+                    "forbidden"
+                  ]
+                }
+              }
             }
           }
         }
@@ -1544,6 +1526,34 @@
           "ueln"
         ],
         "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ueln": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ParentRefV1": {
+        "type": "object",
+        "description": "Vater oder Mutter, soweit öffentlich bekannt. Ohne Schlüssel fehlt ein verknüpfter Elternteil ganz, solange er nicht veröffentlicht ist.",
+        "required": [
+          "id",
+          "name",
+          "ueln"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Kennung unter `/api/v1/horses/{id}`. `null`: nur als Text hinterlegt oder nicht veröffentlicht."
+          },
           "name": {
             "type": "string"
           },
@@ -1749,6 +1759,366 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/Horse"
+          }
+        }
+      },
+      "HorseV1": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "ueln",
+          "foreign_ueln",
+          "birth_year",
+          "birth_date",
+          "birth_date_precision",
+          "color",
+          "sex",
+          "breed",
+          "height_cm",
+          "status",
+          "is_deceased",
+          "death_year",
+          "image_url",
+          "breeding_station",
+          "sire",
+          "dam",
+          "breeder",
+          "owner",
+          "profile_url"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "ueln": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "foreign_ueln": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "birth_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "birth_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "birth_date_precision": {
+            "type": "string",
+            "enum": [
+              "day",
+              "year"
+            ],
+            "description": "`year`: Monat und Tag in `birth_date` sind Platzhalter."
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sex": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "stallion",
+              "mare",
+              "gelding",
+              null
+            ]
+          },
+          "breed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height_cm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "description": "Zuchtstatus."
+          },
+          "is_deceased": {
+            "type": "boolean"
+          },
+          "death_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "image_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Adresse des Hauptbilds. Unverändert übernehmen, nicht aus der ID nachbauen."
+          },
+          "breeding_station": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sire": {
+            "description": "Vater.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParentRefV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dam": {
+            "description": "Mutter.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParentRefV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "breeder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name, nur mit `contacts.view`."
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name, nur mit `contacts.view`."
+          },
+          "profile_url": {
+            "type": "string",
+            "description": "Adresse der öffentlichen Detailseite."
+          }
+        }
+      },
+      "HorseFullV1": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "ueln",
+          "foreign_ueln",
+          "birth_year",
+          "birth_date",
+          "birth_date_precision",
+          "color",
+          "sex",
+          "breed",
+          "height_cm",
+          "status",
+          "is_deceased",
+          "death_year",
+          "image_url",
+          "breeding_station",
+          "sire",
+          "dam",
+          "breeder",
+          "owner",
+          "profile_url",
+          "description",
+          "castration_date",
+          "registrations"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "ueln": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "foreign_ueln": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "birth_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "birth_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "birth_date_precision": {
+            "type": "string",
+            "enum": [
+              "day",
+              "year"
+            ],
+            "description": "`year`: Monat und Tag in `birth_date` sind Platzhalter."
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sex": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "stallion",
+              "mare",
+              "gelding",
+              null
+            ]
+          },
+          "breed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height_cm": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "description": "Zuchtstatus."
+          },
+          "is_deceased": {
+            "type": "boolean"
+          },
+          "death_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "image_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Adresse des Hauptbilds. Unverändert übernehmen, nicht aus der ID nachbauen."
+          },
+          "breeding_station": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sire": {
+            "description": "Vater.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParentRefV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dam": {
+            "description": "Mutter.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParentRefV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "breeder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name, nur mit `contacts.view`."
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name, nur mit `contacts.view`."
+          },
+          "profile_url": {
+            "type": "string",
+            "description": "Adresse der öffentlichen Detailseite."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Beschreibung, Markdown."
+          },
+          "castration_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "registrations": {
+            "type": "array",
+            "description": "Weitere Lebensnummern.",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -2311,6 +2681,80 @@
           },
           "profile_url": {
             "type": "string"
+          }
+        }
+      },
+      "HorseContact": {
+        "type": "object",
+        "required": [
+          "role",
+          "id",
+          "name",
+          "from_year",
+          "until_year",
+          "origin_country",
+          "station_id",
+          "station_name"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "breeder",
+              "owner",
+              "keeper",
+              "station"
+            ],
+            "description": "`station` ist die aktuelle Deckstation."
+          },
+          "id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Kennung unter `/api/v1/contacts/{id}`. `null`: nur als Text hinterlegt oder nicht veröffentlicht."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Beim Züchter immer `null`."
+          },
+          "until_year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "`null`: läuft noch oder unbekannt."
+          },
+          "origin_country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Herkunft, wenn die Person unbekannt ist."
+          },
+          "station_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Kontakt der Deckstation in dieser Zeile."
+          },
+          "station_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

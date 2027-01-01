@@ -3,25 +3,35 @@
 /**
  * @var array|null $horse
  * @var array $allHorses
- * @var array $allContacts Kontakte fuer BEIDE Steckplaetze der Verlaufszeile (#336)
  * @var string $title
  * @var bool $canPublish Berechtigung 'horses.publish' (#66)
  */
 $isEdit = !empty($horse);
 $actionUrl = $isEdit ? '/admin/horses/update' : '/admin/horses/store';
 
-// Für den client-seitigen "Verlaufseintrag hinzufügen"-Button: als reine JSON-Daten
-// einbetten und im JS per textContent rendern, statt Namen in HTML-/JS-Strings zu
-// interpolieren - verhindert Script-Injection über Personen-/Deckstationsnamen,
-// die Backticks oder andere Steuerzeichen enthalten könnten.
-$jsonOptions = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
-// Eine Liste fuer beide Auswahlfelder (#336): Personen und Deckstationen
-// stehen seit dem Zusammenlegen in einer Tabelle. Die Felder bleiben zwei -
-// sie sagen Verschiedenes (wer / wo) -, nur der Topf ist derselbe.
-$contactsForJs = [];
-foreach (($allContacts ?? []) as $c) {
-    $contactsForJs[] = ['id' => (int)$c['id'], 'name' => (string)$c['name']];
-}
+// Suchfeld plus Auswahl für einen Kontakt (#336: beide Steckplätze - wer / wo -
+// suchen in derselben Tabelle). Früher stand hier je Feld der GESAMTE
+// Kontaktbestand als <option>. In der Auswahl steht jetzt nur der gewählte
+// Kontakt, Treffer holt public/js/horse-search.js.
+//
+// Eine bestehende Zuordnung auf einen Kontakt im Papierkorb bleibt in DIESER
+// Zeile erhalten, statt still gelöscht zu werden (Audit M34).
+$suchText = 'Kontakt suchen (mind. 2 Zeichen) …';
+$kontaktAuswahl = static function (int|string $zeile, string $feld, string $leerText, string $beschriftung, $id = null, ?string $name = null, bool $imPapierkorb = false) use ($suchText): void {
+    $auswahlId = "persons-{$zeile}-{$feld}";
+    ?>
+    <input type="search" class="form-control hv-pferdesuche" data-ziel="<?= $auswahlId ?>"
+           data-endpunkt="/admin/horses/contact-search" data-auswahl-behalten="1"
+           placeholder="<?= htmlspecialchars($suchText) ?>" aria-label="<?= htmlspecialchars("{$beschriftung}: {$suchText}") ?>"
+           autocomplete="off" style="margin-bottom: 0.3rem;">
+    <select name="persons[<?= $zeile ?>][<?= $feld ?>]" id="<?= $auswahlId ?>" class="form-control" aria-label="<?= htmlspecialchars($beschriftung) ?>">
+        <option value=""><?= htmlspecialchars($leerText) ?></option>
+        <?php if (!empty($id)): ?>
+            <option value="<?= (int)$id ?>" selected><?= htmlspecialchars((string)$name) ?><?= $imPapierkorb ? ' (im Papierkorb)' : '' ?></option>
+        <?php endif; ?>
+    </select>
+    <?php
+};
 ?>
 <div class="card">
     <h2><?= htmlspecialchars($title) ?></h2>
@@ -317,12 +327,7 @@ foreach (($allContacts ?? []) as $c) {
                     <!-- Initial empty row if none -->
                     <div class="person-row" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; background: var(--surface-muted); padding: 0.8rem; border-radius: 6px; border: 1px solid var(--border-color);">
                         <div style="flex: 2; min-width: 180px;">
-                            <select name="persons[0][contact_id]" class="form-control">
-                                <option value="">-- Person (Züchter/Besitzer) --</option>
-                                <?php foreach ($allContacts as $c): ?>
-                                    <option value="<?= $c['id'] ?>"><?= htmlspecialchars($c['name']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
+                            <?php $kontaktAuswahl(0, 'contact_id', '-- Person (Züchter/Besitzer) --', 'Person (Züchter/Besitzer)'); ?>
                         </div>
 
                         <div style="flex: 1.5; min-width: 140px;">
@@ -334,12 +339,7 @@ foreach (($allContacts ?? []) as $c) {
                         </div>
 
                         <div style="flex: 2; min-width: 180px;">
-                            <select name="persons[0][station_contact_id]" class="form-control">
-                                <option value="">-- Deckstation / Gestüt (Optional) --</option>
-                                <?php foreach ($allContacts as $c): ?>
-                                    <option value="<?= $c['id'] ?>"><?= htmlspecialchars($c['name']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
+                            <?php $kontaktAuswahl(0, 'station_contact_id', '-- Deckstation / Gestüt (Optional) --', 'Deckstation / Gestüt'); ?>
                         </div>
 
                         <div style="flex: 2; min-width: 180px;">
@@ -360,16 +360,7 @@ foreach (($allContacts ?? []) as $c) {
                     <?php foreach ($horsePersons as $idx => $hp): ?>
                         <div class="person-row" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; background: var(--surface-muted); padding: 0.8rem; border-radius: 6px; border: 1px solid var(--border-color);">
                             <div style="flex: 2; min-width: 180px;">
-                                <select name="persons[<?= $idx ?>][contact_id]" class="form-control">
-                                    <option value="">-- Person (Züchter/Besitzer) --</option>
-                                    <?php // Bestehende Zuordnung auf einen Kontakt im Papierkorb: nur in DIESER Zeile, erhalten statt still gelöscht (Audit M34). ?>
-                                    <?php if (!empty($hp['contact_id']) && !empty($hp['contact_deleted_at'])): ?>
-                                        <option value="<?= (int)$hp['contact_id'] ?>" selected><?= htmlspecialchars((string)$hp['name']) ?> (im Papierkorb)</option>
-                                    <?php endif; ?>
-                                    <?php foreach ($allContacts as $c): ?>
-                                        <option value="<?= $c['id'] ?>" <?= ($hp['contact_id'] ?? '') == $c['id'] ? 'selected' : '' ?>><?= htmlspecialchars($c['name']) ?></option>
-                                    <?php endforeach; ?>
-                                </select>
+                                <?php $kontaktAuswahl($idx, 'contact_id', '-- Person (Züchter/Besitzer) --', 'Person (Züchter/Besitzer)', $hp['contact_id'] ?? null, $hp['name'] ?? null, !empty($hp['contact_deleted_at'])); ?>
                             </div>
 
                             <div style="flex: 1.5; min-width: 140px;">
@@ -381,15 +372,7 @@ foreach (($allContacts ?? []) as $c) {
                             </div>
 
                             <div style="flex: 2; min-width: 180px;">
-                                <select name="persons[<?= $idx ?>][station_contact_id]" class="form-control">
-                                    <option value="">-- Deckstation / Gestüt (Optional) --</option>
-                                    <?php if (!empty($hp['station_contact_id']) && !empty($hp['station_deleted_at'])): ?>
-                                        <option value="<?= (int)$hp['station_contact_id'] ?>" selected><?= htmlspecialchars((string)$hp['station_name']) ?> (im Papierkorb)</option>
-                                    <?php endif; ?>
-                                    <?php foreach ($allContacts as $c): ?>
-                                        <option value="<?= $c['id'] ?>" <?= ($hp['station_contact_id'] ?? '') == $c['id'] ? 'selected' : '' ?>><?= htmlspecialchars($c['name']) ?></option>
-                                    <?php endforeach; ?>
-                                </select>
+                                <?php $kontaktAuswahl($idx, 'station_contact_id', '-- Deckstation / Gestüt (Optional) --', 'Deckstation / Gestüt', $hp['station_contact_id'] ?? null, $hp['station_name'] ?? null, !empty($hp['station_deleted_at'])); ?>
                             </div>
 
                             <div style="flex: 2; min-width: 180px;">
@@ -416,12 +399,6 @@ foreach (($allContacts ?? []) as $c) {
         <script>
         let personRowIndex = <?= max(1, count($horsePersons ?? [])) ?>;
 
-        // Als reine JSON-Daten eingebettet (nicht als HTML/JS-String-Interpolation),
-        // damit Namen mit Sonderzeichen (inkl. Backticks) keine Script-Injection erlauben -
-        // Rendering erfolgt unten ausschließlich über textContent.
-        // Eine Datenquelle, zwei Auswahlfelder (#336).
-        const allContactsData = <?= json_encode($contactsForJs, $jsonOptions) ?>;
-
         function toggleYears(selectElem) {
             const row = selectElem.closest('.person-row');
             const yearInputs = row.querySelector('.year-inputs');
@@ -432,20 +409,6 @@ foreach (($allContacts ?? []) as $c) {
             }
         }
 
-        function populateOptions(selectElem, items, placeholderText) {
-            const placeholderOpt = document.createElement('option');
-            placeholderOpt.value = '';
-            placeholderOpt.textContent = placeholderText;
-            selectElem.appendChild(placeholderOpt);
-
-            items.forEach(item => {
-                const opt = document.createElement('option');
-                opt.value = item.id;
-                opt.textContent = item.name;
-                selectElem.appendChild(opt);
-            });
-        }
-
         function addPersonRow() {
             const container = document.getElementById('persons_container');
             const div = document.createElement('div');
@@ -453,7 +416,7 @@ foreach (($allContacts ?? []) as $c) {
             div.style = 'display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; background: var(--surface-muted); padding: 0.8rem; border-radius: 6px; border: 1px solid var(--border-color);';
             div.innerHTML = `
                 <div style="flex: 2; min-width: 180px;">
-                    <select name="persons[${personRowIndex}][contact_id]" class="form-control"></select>
+                    <?php $kontaktAuswahl('${personRowIndex}', 'contact_id', '-- Person (Züchter/Besitzer) --', 'Person (Züchter/Besitzer)'); ?>
                 </div>
                 <div style="flex: 1.5; min-width: 140px;">
                     <select name="persons[${personRowIndex}][role]" class="form-control" onchange="toggleYears(this)">
@@ -463,7 +426,7 @@ foreach (($allContacts ?? []) as $c) {
                     </select>
                 </div>
                 <div style="flex: 2; min-width: 180px;">
-                    <select name="persons[${personRowIndex}][station_contact_id]" class="form-control"></select>
+                    <?php $kontaktAuswahl('${personRowIndex}', 'station_contact_id', '-- Deckstation / Gestüt (Optional) --', 'Deckstation / Gestüt'); ?>
                 </div>
                 <div style="flex: 2; min-width: 180px;">
                     <input type="text" name="persons[${personRowIndex}][breeding_station_text]" class="form-control" maxlength="255" placeholder="oder Deckstation als Freitext">
@@ -477,9 +440,10 @@ foreach (($allContacts ?? []) as $c) {
                 </div>
                 <button type="button" class="btn" style="background: #dc3545; color: #fff; padding: 0.4rem 0.6rem;" onclick="this.closest('.person-row').remove();">🗑️</button>
             `;
-            populateOptions(div.querySelector(`select[name="persons[${personRowIndex}][contact_id]"]`), allContactsData, '-- Person (Züchter/Besitzer) --');
-            populateOptions(div.querySelector(`select[name="persons[${personRowIndex}][station_contact_id]"]`), allContactsData, '-- Deckstation / Gestüt (Optional) --');
             container.appendChild(div);
+            // Erst nach dem Einhängen: Das Suchfeld findet seine Auswahl über deren id.
+            // Ist das Skript noch nicht geladen, verdrahtet es die Zeile selbst.
+            div.querySelectorAll('.hv-pferdesuche').forEach(feld => window.HvPferdesuche?.verdrahten(feld));
             personRowIndex++;
         }
         </script>
@@ -682,3 +646,8 @@ $medienMarker = (string)($_GET['media'] ?? '');
         <?= $pluginEditSection ?>
     </div>
 <?php endforeach; ?>
+
+<?php // Mit Fassung in der Adresse: Browser halten Skripte bis zu einem Monat vor
+      // (public/.htaccess). Eine alte Fassung kennt data-endpunkt nicht und böte
+      // im Kontaktfeld Pferde an, deren Kennung dann als Kontakt gespeichert würde. ?>
+<script defer src="/js/horse-search.js?v=<?= (int)@filemtime(__DIR__ . '/../../public/js/horse-search.js') ?>"></script>

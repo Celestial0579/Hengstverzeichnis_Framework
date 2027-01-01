@@ -585,6 +585,16 @@ CREATE TABLE IF NOT EXISTS `login_attempts` (
     INDEX (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Abrufe der JSON-API ohne Schlüssel (#168, siehe App\Api\GuestLimit): eine
+-- Zeile je Anschluss und Minute. Ältere löscht die erste Anfrage der nächsten.
+CREATE TABLE IF NOT EXISTS `api_guest_requests` (
+    `client` VARCHAR(64) NOT NULL,
+    `window_start` INT UNSIGNED NOT NULL,
+    `hits` INT UNSIGNED NOT NULL DEFAULT 1,
+    PRIMARY KEY (`client`, `window_start`),
+    INDEX `idx_api_guest_requests_window` (`window_start`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Plugins (Aktivierungsstatus, siehe src/Plugin/PluginManager.php, #56)
 -- content_hash: Inhalts-Fingerabdruck der bei Aktivierung freigegebenen Version,
 -- verhindert stillschweigendes Weiterlaufen nachträglich ausgetauschten Codes.

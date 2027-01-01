@@ -61,6 +61,16 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Gesundheitsseite /health: `ok` (200), solange die App ihre Datenbank
+    # erreicht, sonst 503. Der Wartungsmodus zählt nicht als Störung, siehe
+    # src/Service/Gesundheit.php. Compose zeigt den Zustand nur an
+    # (`docker compose ps`) und startet deswegen nichts neu.
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/health') === 'ok' ? 0 : 1);"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     volumes:
       # Branding-Dateien (Logo) und Altbestand aus der Zeit vor #366. Die
       # .htaccess-Dateien in diesem Volume wertet das Image NICHT aus (Audit
@@ -107,8 +117,9 @@ services:
       # - datenmigration_data:/var/www/html/var/datenmigration
       # HINWEIS zu config/db_config.php: Diese Datei entsteht erst zur
       # Laufzeit und nimmt auf, was im Admin-Bereich unter Systemeinstellungen
-      # gepflegt wird - TRUSTED_PROXIES, die Embed-Freigabe, Tracking- und
-      # Captcha-Domains, die OIDC-Zugangsdaten. Auch sie liegt im
+      # gepflegt wird - die Embed-Freigabe, Captcha-Domains, die
+      # OIDC-Zugangsdaten. TRUSTED_PROXIES und Tracking-Domains stehen in der
+      # Datenbank und sind nicht betroffen. Die Datei liegt im
       # Container-Dateisystem und ist nach einem Image-Wechsel weg.
       #
       # Ein Volume über config/ wäre der falsche Weg: Docker kopiert den

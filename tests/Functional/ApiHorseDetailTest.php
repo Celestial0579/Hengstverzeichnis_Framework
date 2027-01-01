@@ -14,10 +14,16 @@ class ApiHorseDetailTest extends FunctionalTestCase {
     /** @var array<int, int> */
     private array $pferde = [];
 
+    /** @var array<int, int> */
+    private array $kontakte = [];
+
     protected function tearDown(): void {
         $db = Database::getInstance();
         foreach (array_reverse($this->pferde) as $id) {
             $db->prepare('DELETE FROM horses WHERE id = ?')->execute([$id]);
+        }
+        foreach ($this->kontakte as $id) {
+            $db->prepare('DELETE FROM contacts WHERE id = ?')->execute([$id]);
         }
         $db->exec("DELETE FROM api_keys WHERE label LIKE 'ApiHorseDetailTest%'");
         $this->vorfahrenNennen(false);
@@ -156,7 +162,7 @@ class ApiHorseDetailTest extends FunctionalTestCase {
         $this->assertSame($vorher, $texte($abruf($schluessel['horses.view'])), 'Die Einstellung ändert keine Antwort der API');
 
         foreach ($abruf([]) as $adresse => $antwort) {
-            $this->assertSame(401, $antwort->statusCode, "ohne Schlüssel: {$adresse}");
+            $this->assertSame(str_starts_with($adresse, '/api/v1/') ? 200 : 401, $antwort->statusCode, "ohne Schlüssel: {$adresse}");
             $this->assertStringNotContainsStringIgnoringCase('geheim', $antwort->body, "ohne Schlüssel: {$adresse}");
         }
     }
@@ -196,7 +202,86 @@ class ApiHorseDetailTest extends FunctionalTestCase {
         $eins = json_decode($client->get("/api/v1/horses/{$id}", $k)->body, true)['data'];
         $liste = json_decode($client->get("/api/v1/horses?q_name={$u}", $k)->body, true)['data'];
         $this->assertSame($id, $eins['id']);
-        $this->assertSame($liste[0], $eins, 'dieselben Felder wie in der Liste');
+        $this->assertSame(
+            $liste[0] + ['description' => null, 'castration_date' => null, 'registrations' => []],
+            $eins,
+            'die Felder der Liste und drei weitere'
+        );
+    }
+
+    /** Was die Pferdeseite zeigt, zeigt auch die API; die Adressen ohne Version behalten ihre Felder. */
+    public function testFelderDerPferdeseiteUndKennungDerEltern(): void {
+        $admin = $this->authenticatedClient();
+        $u = substr(uniqid(), -9);
+        $vater = $this->pferd(['name' => "Vater {$u}", 'ueln' => "VATER{$u}"]);
+        $verborgen = $this->pferd(['name' => "Geheim {$u}", 'is_published' => 0]);
+        $id = $this->pferd([
+            'name' => "Kind {$u}", 'ueln' => "KIND{$u}", 'sire_id' => $vater, 'dam_id' => $verborgen, 'dam_name' => "Freitext {$u}",
+            'description' => "**Ruhig** {$u}", 'castration_date' => '2019-03-02',
+        ]);
+        $nummer = Database::getInstance()->prepare('INSERT INTO horse_registrations (horse_id, registration_number, sort_order) VALUES (?, ?, ?)');
+        $nummer->execute([$id, 'ZWEITE', 2]);
+        $nummer->execute([$id, 'ERSTE', 1]);
+        $k = $this->bearer($this->createApiKey($admin, "ApiHorseDetailTest Felder {$u}", ['horses.view']));
+        $client = $this->newClient();
+
+        $antwort = $client->get("/api/v1/horses/{$id}", $k);
+        $pferd = json_decode($antwort->body, true)['data'];
+        $this->assertSame(["**Ruhig** {$u}", '2019-03-02', ['ERSTE', 'ZWEITE']], [
+            $pferd['description'], $pferd['castration_date'], $pferd['registrations'],
+        ]);
+        $this->assertSame(['id' => $vater, 'name' => "Vater {$u}", 'ueln' => "VATER{$u}"], $pferd['sire']);
+        $this->assertSame(['id' => null, 'name' => "Freitext {$u}", 'ueln' => null], $pferd['dam']);
+        $this->assertStringNotContainsString("Geheim {$u}", $antwort->body);
+
+        $liste = json_decode($client->get("/api/v1/horses?q_name=Kind%20{$u}", $k)->body, true)['data'][0] ?? [];
+        $this->assertSame($vater, $liste['sire']['id'] ?? null);
+        $this->assertArrayNotHasKey('description', $liste);
+
+        $alt = json_decode($client->get("/api/horses/show?ueln=KIND{$u}", $k)->body, true)['data'];
+        $this->assertSame(['name', 'ueln'], array_keys($alt['sire']));
+        $this->assertArrayNotHasKey('registrations', $alt);
+    }
+
+    /** Die Kontakte eines Pferds: dieselben Zeilen wie auf seiner Seite, nur Namen, nichts Unveröffentlichtes. */
+    public function testKontakteEinesPferds(): void {
+        $admin = $this->authenticatedClient();
+        $u = substr(uniqid(), -9);
+        $db = Database::getInstance();
+        $kontakt = function (string $name, int $offen) use ($db, $u): int {
+            $db->prepare("INSERT INTO contacts (name, email, phone, city, contact_public, is_published) VALUES (?, 'privat@example.org', '0123 456', 'Privatort', 1, ?)")
+                ->execute(["{$name} {$u}", $offen]);
+            return $this->kontakte[] = (int)$db->lastInsertId();
+        };
+        $zuechter = $kontakt('Zuechter', 1);
+        $station = $kontakt('Station', 1);
+        $geheim = $kontakt('Geheim', 0);
+        $id = $this->pferd(['name' => "Kind {$u}", 'breeding_station_id' => $station, 'breeding_station' => "Station {$u}"]);
+        $zeile = $db->prepare('INSERT INTO horse_persons (horse_id, role, contact_id, station_contact_id, breeding_station_text, origin_country, from_year, until_year) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        $zeile->execute([$id, 'breeder', $zuechter, null, null, null, 2001, 2002]);
+        $zeile->execute([$id, 'owner', $geheim, $station, null, null, 2003, null]);
+        $zeile->execute([$id, 'keeper', $geheim, $geheim, "Geheim {$u}", null, 2004, 2005]);
+        $zeile->execute([$id, 'keeper', null, null, "Nur Text {$u}", null, 2006, 2007]);
+        $zeile->execute([$id, 'owner', null, null, null, 'Norwegen', 2008, null]);
+
+        $k = $this->bearer($this->createApiKey($admin, "ApiHorseDetailTest Kontakte {$u}", ['horses.view', 'contacts.view']));
+        $antwort = $this->newClient()->get("/api/v1/horses/{$id}/contacts", $k);
+        $this->assertSame(200, $antwort->statusCode, $antwort->body);
+        $spalten = ['role', 'id', 'name', 'from_year', 'until_year', 'origin_country', 'station_id', 'station_name'];
+        $this->assertSame(array_map(static fn(array $werte): array => array_combine($spalten, $werte), [
+            ['station', $station, "Station {$u}", null, null, null, null, null],
+            ['breeder', $zuechter, "Zuechter {$u}", null, null, null, null, null],
+            ['owner', null, null, 2003, null, null, $station, "Station {$u}"],
+            ['keeper', null, null, 2006, 2007, null, null, "Nur Text {$u}"],
+            ['owner', null, null, 2008, null, 'Norwegen', null, null],
+        ]), json_decode($antwort->body, true)['data']);
+        foreach (['Geheim', 'privat@', '0123', 'Privatort'] as $verboten) {
+            $this->assertStringNotContainsString($verboten, $antwort->body);
+        }
+
+        // Aktuelle Station nicht mehr veröffentlicht: Auch die Namenskopie am Pferd fällt weg.
+        $db->prepare('UPDATE contacts SET is_published = 0 WHERE id = ?')->execute([$station]);
+        $this->assertStringNotContainsString("Station {$u}", $this->newClient()->get("/api/v1/horses/{$id}/contacts", $k)->body);
     }
 
     /** Unveröffentlicht und unbekannt sind nicht zu unterscheiden, ein fehlendes Recht verrät nichts. */

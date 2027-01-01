@@ -149,6 +149,7 @@ class ApiContactsTest extends FunctionalTestCase {
         foreach ([
             "/api/horses?search={$u}", "/api/horses/show?ueln=K{$u}", "/api/v1/horses?q_name={$u}",
             '/api/v1/horses/filters', "/api/v1/horses/{$pferd}", "/api/v1/horses/{$pferd}/pedigree", "/api/v1/horses/{$pferd}/media",
+            "/api/v1/horses/{$pferd}/contacts",
         ] as $adresse) {
             $antwort = $client->get($adresse, $k);
             $this->assertSame(200, $antwort->statusCode, $adresse);

@@ -31,15 +31,29 @@ if (getenv('DB_SSL_VERIFY') !== false) {
     define('DB_SSL_VERIFY', $dbSslVerifyDefault);
 }
 
+// Trusted Proxies und Tracking-Domains stehen in der Tabelle `settings`, damit sie
+// für alle Exemplare gelten und ein neues Image überleben. Rangfolge, einmalige
+// Übernahme aus db_config.php und Verhalten ohne Datenbank (dann wird KEINEM Proxy
+// geglaubt) siehe App\Service\GemeinsameEinstellungen.
+//
+// Nicht gefragt wird die Datenbank auf der Kommandozeile (dort gibt es keinen Proxy,
+// und database/migrate.php und reset.php bestimmen selbst, wann sie sie anfassen),
+// vor der Einrichtung (kein DB-Benutzer), für /health und im Wartungsmodus: Dort
+// wird die Tabelle womöglich gerade ersetzt.
+$gemeinsam = \App\Service\GemeinsameEinstellungen::laden(
+    $dbConfig,
+    PHP_SAPI !== 'cli' && DB_USER !== '' && !defined('HV_OHNE_SITZUNG') && !\App\Service\Maintenance::isActive()
+);
+
 // Trusted Reverse Proxies (siehe src/Security/ClientIp.php): Umgebungsvariable hat
-// Vorrang, sonst der über Admin > Systemeinstellungen in db_config.php gespeicherte
-// Wert. Damit lässt sich diese sicherheitsrelevante Einstellung auch auf klassischem
+// Vorrang, sonst der über Admin > Systemeinstellungen gespeicherte Wert. Damit
+// lässt sich diese sicherheitsrelevante Einstellung auch auf klassischem
 // Webhosting konfigurieren, wo Umgebungsvariablen oft nicht zuverlässig ankommen
 // (siehe README, Abschnitt "Reverse Proxy & Client-IP-Erkennung").
 // WICHTIG: Muss VOR dem ersten Aufruf von ClientIp::isHttps()/resolve() definiert
 // werden (siehe unten) - ClientIp cached TRUSTED_PROXIES beim ersten Zugriff pro
 // Request; ein späteres define() käme für diesen Request zu spät.
-define('TRUSTED_PROXIES', getenv('TRUSTED_PROXIES') !== false ? getenv('TRUSTED_PROXIES') : ($dbConfig['trusted_proxies'] ?? ''));
+define('TRUSTED_PROXIES', $gemeinsam['trusted_proxies']);
 
 // Tracking-Domains (siehe Admin > Systemeinstellungen): kommagetrennte Liste von
 // https://-Origins (z. B. für Matomo/Google Analytics), die in der weiter unten
@@ -49,8 +63,7 @@ define('TRUSTED_PROXIES', getenv('TRUSTED_PROXIES') !== false ? getenv('TRUSTED_
 // gespeicherte Wert (analog zu TRUSTED_PROXIES). Nur echte https://-Origins ohne
 // Pfad werden akzeptiert - alles andere wird verworfen (Schutz vor CSP-Header-
 // Injection über einen korrupten Konfigurationswert).
-$trackingDomainsRaw = getenv('TRACKING_DOMAINS') !== false ? getenv('TRACKING_DOMAINS') : ($dbConfig['tracking_domains'] ?? '');
-$trackingDomainsList = array_values(array_filter(array_map('trim', explode(',', $trackingDomainsRaw)), function ($d) {
+$trackingDomainsList = array_values(array_filter(array_map('trim', explode(',', $gemeinsam['tracking_domains'])), function ($d) {
     return $d !== '' && preg_match('#^https://[a-zA-Z0-9.-]+(:\d+)?$#', $d) === 1;
 }));
 define('TRACKING_DOMAINS', implode(',', $trackingDomainsList));
@@ -96,13 +109,13 @@ define('CAPTCHA_DOMAINS', implode(',', $captchaDomainsList));
 // Vertrauenswürdige Host-Header (Issue #116, siehe App\Security\TrustedHost):
 // Kommagetrennte Hostnamen (führender Punkt = beliebige Subdomain). Wird nur für
 // den dynamischen APP_URL-/Mailer-Fallback ausgewertet, wenn weder base_url noch
-// die Umgebungsvariable APP_URL gesetzt sind. Auflösung analog TRUSTED_PROXIES:
+// die Umgebungsvariable APP_URL gesetzt sind.
 // Env-Variable hat Vorrang, sonst db_config.php.
 define('TRUSTED_HOSTS', getenv('TRUSTED_HOSTS') !== false ? getenv('TRUSTED_HOSTS') : ($dbConfig['trusted_hosts'] ?? ''));
 
 // Microsoft Entra ID SSO (#42, siehe App\Controllers\EntraSsoController):
-// optionale zusätzliche Login-Methode per OIDC. Auflösung analog zu
-// TRUSTED_PROXIES: Umgebungsvariable hat Vorrang, sonst db_config.php. Ohne
+// optionale zusätzliche Login-Methode per OIDC.
+// Umgebungsvariable hat Vorrang, sonst db_config.php. Ohne
 // vollständige Konfiguration (alle drei Werte) bleibt SSO deaktiviert.
 define('ENTRA_TENANT_ID', getenv('ENTRA_TENANT_ID') !== false ? getenv('ENTRA_TENANT_ID') : ($dbConfig['entra_tenant_id'] ?? ''));
 define('ENTRA_CLIENT_ID', getenv('ENTRA_CLIENT_ID') !== false ? getenv('ENTRA_CLIENT_ID') : ($dbConfig['entra_client_id'] ?? ''));
@@ -149,7 +162,7 @@ define('BACKUP_KEY', getenv('BACKUP_KEY') ?: ($dbConfig['backup_key'] ?? ''));
 // Kern-Version (siehe CHANGELOG.md) - wird von App\Plugin\PluginManager gegen das
 // 'core_compatibility'-Feld im plugin.json-Manifest jedes Plugins geprüft, bevor es
 // geladen wird (siehe docs/plugin-development.md).
-define('CORE_VERSION', '0.9.4');
+define('CORE_VERSION', '0.9.5');
 
 // In-Place-Selbstaktualisierung (#85). In einer klassischen/Shared-Hosting-
 // Installation gehört der Code demselben Benutzer, unter dem PHP läuft - das
@@ -217,7 +230,8 @@ if (PHP_SAPI !== 'cli') {
         header('Content-Security-Policy: ' . \App\Security\ContentSecurityPolicy::build());
     }
 
-    if (session_status() === PHP_SESSION_NONE) {
+    // HV_OHNE_SITZUNG setzt public/index.php für /health.
+    if (session_status() === PHP_SESSION_NONE && !defined('HV_OHNE_SITZUNG')) {
         // Strict Session Configuration against Infostealers & Hijacking
         ini_set('session.use_strict_mode', 1);
         ini_set('session.use_only_cookies', 1);

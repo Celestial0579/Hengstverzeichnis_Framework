@@ -837,7 +837,7 @@ class Api extends JsonApiController {
 ```
 
 Die Dateien kommen in den Ordner `plugins/api-beispiel/`. Nach dem Aktivieren
-unter `/admin/plugins` antwortet ab Kern 0.9.5
+unter `/admin/plugins` antwortet ab Kern 0.9.6
 `/api/v1/addons/api-beispiel/horses/42/age`. Zum Ausprobieren siehe
 [api.md](api.md#schritt-für-schritt-ausprobieren).
 

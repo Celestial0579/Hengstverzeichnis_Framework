@@ -8,7 +8,9 @@ Breaking Changes sind jederzeit möglich).
 
 ## [Unreleased]
 
-## [0.9.5] – 2027-01-01
+## [0.9.6] – 2027-01-01
+
+Fassung 0.9.5 wurde nicht veröffentlicht, ihre Änderungen stehen hier.
 
 Schema-Schritt 35 läuft von selbst, die Kern-Linie bleibt 0.9. **Vor dem Update
 prüfen, wer Container ohne eingebundene `config/db_config.php` betreibt:**
@@ -59,6 +61,8 @@ bevor er etwas importiert. Sonst kommen die Proxys des alten Servers mit.
 
 ### Sicherheit
 
+- `spomky-labs/cbor-php` auf 3.5.2. Verschachtelte CBOR-Daten konnten die
+  Passkey-Anmeldung lange rechnen lassen und viel Speicher belegen (mittel).
 - `/api/v1/contacts/{id}`: Die alte Freitext-Anschrift (`address`) ist `null`,
   sobald Straße, Hausnummer oder PLZ gepflegt sind, wie auf der Kontaktseite.
   Bisher gab die API auch eine überholte Anschrift heraus. Schlüssel mit

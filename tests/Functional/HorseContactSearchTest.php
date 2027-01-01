@@ -61,7 +61,12 @@ class HorseContactSearchTest extends FunctionalTestCase {
         $admin = $this->authenticatedClient();
 
         // Bearbeiten ohne contacts.view: durfte bisher aus allen Kontakten wählen.
-        $gruppe = $this->createGroupWithoutTwoFa($admin, "Kontaktsuche {$this->u}");
+        $antwort = $admin->post('/admin/groups/create', [
+            'csrf_token' => $admin->get('/admin/groups')->formField('csrf_token') ?? '',
+            'name' => "Kontaktsuche {$this->u}",
+        ]);
+        $this->assertSame(1, preg_match('/group=(\d+)/', (string)$antwort->location(), $treffer), "Gruppe fehlt, Body: {$antwort->body}");
+        $gruppe = (int)$treffer[1];
         $this->setGroupPermissions($admin, $gruppe, ['horses' => ['view', 'edit']]);
         $editor = $this->createAndLoginEditor($admin, "ks{$this->u}", "ks-{$this->u}@example.com", [$gruppe]);
         $this->assertSame([['id' => $id, 'label' => "Hof Rechte {$this->u}"]], $this->suche($editor, $this->u));

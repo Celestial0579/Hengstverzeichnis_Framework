@@ -4,6 +4,7 @@
 namespace Tests\Unit\Helper;
 
 use App\Helper\ColorContrast;
+use App\Helper\Markdown;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -149,6 +150,32 @@ class ThemeContrastTest extends TestCase {
                         4.5,
                         ColorContrast::contrastRatio($fg, $bg),
                         "--{$status}-fg auf {$flaeche} ({$theme})"
+                    );
+                }
+            }
+        }
+    }
+
+    /**
+     * Texte aus Markdown (Startseite, Pferdebeschreibung, Rechtstexte): Ihre
+     * Farben stehen als Inline-Stil in App\Helper\Markdown und schlagen damit
+     * jede Regel aus style.css. Links und Überschriften trugen dort die
+     * Markenfläche --primary-color, im Darkmode 1,7:1.
+     */
+    public function testMarkdownColorsMeetAaInBothThemes(): void {
+        $html = Markdown::parse("# Eins\n\n## Zwei\n\n### Drei\n\n[Link](https://example.org/)");
+        $this->assertSame(4, preg_match_all('/[";\s]color:\s*var\((--[a-z0-9-]+)\)/', $html, $m), $html);
+
+        $root = $this->rootVars();
+        foreach (['hell' => $root, 'dunkel' => array_merge($root, $this->darkVars('manual'))] as $theme => $vars) {
+            foreach (array_unique($m[1]) as $farbe) {
+                $fg = $this->resolve($vars, $farbe);
+                $this->assertNotNull($fg, "{$farbe} ({$theme})");
+                foreach (['--bg-color', '--card-bg'] as $flaeche) {
+                    $this->assertGreaterThanOrEqual(
+                        4.5,
+                        ColorContrast::contrastRatio($fg, $this->resolve($vars, $flaeche)),
+                        "Markdown: {$farbe} auf {$flaeche} ({$theme})"
                     );
                 }
             }

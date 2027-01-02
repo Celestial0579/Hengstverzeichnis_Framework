@@ -17,9 +17,9 @@ class Markdown {
         $text = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
 
         // 2. Headings (# H1, ## H2, ### H3)
-        $text = preg_replace('/^### (.*?)$/m', '<h3 style="margin-top: 1.2rem; margin-bottom: 0.5rem; color: var(--primary-color);">$1</h3>', $text);
-        $text = preg_replace('/^## (.*?)$/m', '<h2 style="margin-top: 1.5rem; margin-bottom: 0.6rem; color: var(--primary-color);">$1</h2>', $text);
-        $text = preg_replace('/^# (.*?)$/m', '<h1 style="margin-top: 1.8rem; margin-bottom: 0.8rem; color: var(--primary-color);">$1</h1>', $text);
+        $text = preg_replace('/^### (.*?)$/m', '<h3 style="margin-top: 1.2rem; margin-bottom: 0.5rem; color: var(--primary-fg);">$1</h3>', $text);
+        $text = preg_replace('/^## (.*?)$/m', '<h2 style="margin-top: 1.5rem; margin-bottom: 0.6rem; color: var(--primary-fg);">$1</h2>', $text);
+        $text = preg_replace('/^# (.*?)$/m', '<h1 style="margin-top: 1.8rem; margin-bottom: 0.8rem; color: var(--primary-fg);">$1</h1>', $text);
 
         // 3. Unordered Lists (- item or * item) - MUSS vor Bold/Italic laufen:
         // die Kursiv-Regel (*...*) matcht dank /s-Flag auch über Zeilenumbrüche
@@ -74,7 +74,7 @@ class Markdown {
                 $href = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
                 $key = "\x02MDLINK" . count($linkPlaceholders) . "\x03";
                 $linkPlaceholders[$key] = '<a href="' . $href . '" target="_blank" rel="noopener noreferrer"'
-                    . ' style="color: var(--primary-color); text-decoration: underline;">' . $m[1] . '</a>';
+                    . ' style="color: var(--link-color); text-decoration: underline;">' . $m[1] . '</a>';
                 return $key;
             },
             $text

@@ -8,6 +8,11 @@ Breaking Changes sind jederzeit möglich).
 
 ## [Unreleased]
 
+### Behoben
+- **Links und Überschriften aus Markdown im dunklen Design lesbar.** Sie trugen
+  auf Startseite, Pferdeseite und in den Rechtstexten die dunkle Markenfarbe
+  auf dunklem Grund (Kontrast 1,7:1).
+
 ## [0.9.6] – 2027-01-01
 
 Fassung 0.9.5 wurde nicht veröffentlicht, ihre Änderungen stehen hier.
